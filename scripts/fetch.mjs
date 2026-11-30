@@ -432,6 +432,18 @@ async function fetchSpy() {
   const src = { nasdaq: nasdaqSpy, Yahoo: yahooSpy }
   const out = await firstOk('spy', Object.entries(src).map(([name, fn]) => async () => ({ rows: await fn(), name })))
   const map = new Map(out.rows.map((p) => [p.d, p]))
+  // nasdaq.com は半日立会いの日を丸ごと返さないことがある（2026-11-27 ブラックフライデー）。
+  // 欠けた日を残すと、翌日の出来高が2日前と比べられてフォロースルー等を誤判定するので、Yahoo で埋める
+  if (out.name === 'nasdaq') {
+    try {
+      const first = [...map.keys()].sort()[0]
+      const filled = []
+      for (const p of await yahooSpy()) if (p.d >= first && !map.has(p.d)) { map.set(p.d, p); filled.push(p.d) }
+      if (filled.length) console.log(`spy: nasdaq に無い日を Yahoo で補完 ${filled.join(', ')}`)
+    } catch (e) {
+      console.log(`spy: Yahoo での補完に失敗（nasdaq のみで続行）: ${e.message}`)
+    }
+  }
   let series = [...map.values()].sort((a, b) => a.d.localeCompare(b.d))
   // 場中の当日分は出来高が途中なので落とす（判定は引け値で行う）。NY 16:30 以降は残す
   const now = new Date()
