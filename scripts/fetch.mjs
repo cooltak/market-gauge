@@ -428,15 +428,19 @@ async function yahooSpy() {
     .map(fixVol)
 }
 
-async function fetchSpy() {
+async function fetchSpy(prev) {
   const src = { nasdaq: nasdaqSpy, Yahoo: yahooSpy }
   const out = await firstOk('spy', Object.entries(src).map(([name, fn]) => async () => ({ rows: await fn(), name })))
   const map = new Map(out.rows.map((p) => [p.d, p]))
   // nasdaq.com は半日立会いの日を丸ごと返さないことがある（2026-11-27 ブラックフライデー）。
-  // 欠けた日を残すと、翌日の出来高が2日前と比べられてフォロースルー等を誤判定するので、Yahoo で埋める
+  // 欠けた日を残すと、翌日の出来高が2日前と比べられてフォロースルー等を誤判定するので、
+  // ①前回の data.json にある行は残し ②それでも無い日は Yahoo で埋める（Actions からは 429 で弾かれがち。手元では通る）
   if (out.name === 'nasdaq') {
+    const first = [...map.keys()].sort()[0]
+    const kept = []
+    for (const p of prev?.series || []) if (p.d >= first && !map.has(p.d)) { map.set(p.d, p); kept.push(p.d) }
+    if (kept.length) console.log(`spy: nasdaq に無い日を前回の値で維持 ${kept.join(', ')}`)
     try {
-      const first = [...map.keys()].sort()[0]
       const filled = []
       for (const p of await yahooSpy()) if (p.d >= first && !map.has(p.d)) { map.set(p.d, p); filled.push(p.d) }
       if (filled.length) console.log(`spy: nasdaq に無い日を Yahoo で補完 ${filled.join(', ')}`)
@@ -552,7 +556,7 @@ async function main() {
     putCall: () => fetchPutCall(prev.putCall),
     aaii: () => fetchAaii(prev.aaii),
     spx: () => fetchSpx(prev.spx),
-    spy: () => fetchSpy(),
+    spy: () => fetchSpy(prev.spy),
   }
   let ok = 0
   // ONLY=putCall,vix のように指定すると一部だけ取得（テスト用）
