@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-01T21:20:18.202Z",
+ "generatedAt": "2026-12-01T21:30:21.371Z",
  "errors": {},
  "vix": {
   "series": [
@@ -1043,7 +1043,7 @@
     "v": 5.064
    }
   ],
-  "updatedAt": "2026-12-01T16:20:00.000-0500",
+  "updatedAt": "2026-12-01T16:30:08.000-0500",
   "source": "CNBC",
   "changedAt": "2026-12-01T21:20:18.202Z"
  },
@@ -1574,7 +1574,7 @@
   "previousClose": 29.1,
   "previousWeek": 11,
   "previousMonth": 26.3,
-  "updatedAt": "2026-12-01T21:06:08.000Z",
+  "updatedAt": "2026-12-01T21:16:10.000Z",
   "changedAt": "2026-12-01T21:20:18.202Z"
  },
  "putCall": {
@@ -2174,7 +2174,7 @@
     "index": 1.06
    }
   ],
-  "updatedAt": "2026-12-01T21:20:39.401Z",
+  "updatedAt": "2026-12-01T21:30:33.306Z",
   "fetchedDays": 1,
   "changedAt": "2026-12-01T03:46:43.906Z"
  },
@@ -2342,7 +2342,7 @@
     "bear": 45.4
    }
   ],
-  "updatedAt": "2026-12-01T21:20:39.684Z",
+  "updatedAt": "2026-12-01T21:30:33.591Z",
   "source": "AAII",
   "changedAt": "2026-11-26T14:20:13.561Z"
  },
