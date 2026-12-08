@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-07T23:00:10.757Z",
+ "generatedAt": "2026-12-08T02:55:27.381Z",
  "errors": {},
  "vix": {
   "series": [
@@ -1044,12 +1044,12 @@
    },
    {
     "d": "2026-12-07",
-    "v": 5
+    "v": 4.985
    }
   ],
-  "updatedAt": "2026-12-07T17:05:00.000-0500",
+  "updatedAt": "2026-12-07T21:55:22.000-0500",
   "source": "CNBC",
-  "changedAt": "2026-12-07T23:00:10.757Z"
+  "changedAt": "2026-12-08T02:55:27.381Z"
  },
  "fearGreed": {
   "series": [
@@ -1578,7 +1578,7 @@
   "previousClose": 39.8,
   "previousWeek": 30,
   "previousMonth": 24.4,
-  "updatedAt": "2026-12-07T22:43:05.000Z",
+  "updatedAt": "2026-12-07T23:59:50.000Z",
   "changedAt": "2026-12-07T21:20:09.539Z"
  },
  "putCall": {
@@ -2200,11 +2200,17 @@
     "v": 0.91,
     "equity": 0.64,
     "index": 1.08
+   },
+   {
+    "d": "2026-12-07",
+    "v": 0.92,
+    "equity": 0.6,
+    "index": 1.03
    }
   ],
-  "updatedAt": "2026-12-07T23:00:21.850Z",
-  "fetchedDays": 1,
-  "changedAt": "2026-12-05T04:16:49.495Z"
+  "updatedAt": "2026-12-08T02:55:37.055Z",
+  "fetchedDays": 2,
+  "changedAt": "2026-12-08T02:55:27.381Z"
  },
  "aaii": {
   "series": [
@@ -2377,7 +2383,7 @@
     "bear": 34.7
    }
   ],
-  "updatedAt": "2026-12-07T23:00:22.182Z",
+  "updatedAt": "2026-12-08T02:55:37.208Z",
   "source": "AAII",
   "changedAt": "2026-12-03T14:20:12.338Z"
  },
