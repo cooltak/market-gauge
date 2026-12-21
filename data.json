@@ -1,14 +1,8 @@
 {
- "generatedAt": "2026-12-19T02:03:12.912Z",
- "errors": {
-  "aaii": "AAII: 表を読み取れず（1775文字, title=AAII - Scheduled Maintenance, 抜粋=\"<!DOCTYPE html>\\r\\n<html lang=\\\"en\\\">\\r\\n<head><script src=\\\"/I-Mornices-To-can-And-blowt-Thund-dish-your-heri\\\" async></script>\\r\\n<meta charset=\\\"utf-8\\\">\\r\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width, initial-scale=1\\\">\\r\\n<meta name=\\\"robots\\\" content=\\\"noindex\\\">\\r\\n<title>AAII - Scheduled Maintenance</title>\\r\\n<style>\\r\\n  html, body { margin: 0; padding: 0; }\\r\\n  body {\\r\\n    font-family: Arial, Helvetica, san\"）"
- },
+ "generatedAt": "2026-12-21T14:20:14.973Z",
+ "errors": {},
  "vix": {
   "series": [
-   {
-    "d": "2026-06-22",
-    "v": 17.28
-   },
    {
     "d": "2026-06-23",
     "v": 19.49
@@ -524,18 +518,18 @@
    {
     "d": "2026-12-18",
     "v": 17.39
+   },
+   {
+    "d": "2026-12-21",
+    "v": 17.29
    }
   ],
-  "updatedAt": "2026-12-18T16:15:01.000-0500",
+  "updatedAt": "2026-12-21T09:20:01.000-0500",
   "source": "CBOE+CNBC",
-  "changedAt": "2026-12-18T21:20:13.866Z"
+  "changedAt": "2026-12-21T14:20:14.973Z"
  },
  "tnx": {
   "series": [
-   {
-    "d": "2026-06-16",
-    "v": 4.43
-   },
    {
     "d": "2026-06-17",
     "v": 4.46
@@ -1050,19 +1044,19 @@
    },
    {
     "d": "2026-12-18",
-    "v": 4.985
+    "v": 4.979
+   },
+   {
+    "d": "2026-12-21",
+    "v": 5.028
    }
   ],
-  "updatedAt": "2026-12-18T17:05:00.000-0500",
+  "updatedAt": "2026-12-21T09:20:19.000-0500",
   "source": "CNBC",
-  "changedAt": "2026-12-18T23:00:17.020Z"
+  "changedAt": "2026-12-21T14:20:14.973Z"
  },
  "fearGreed": {
   "series": [
-   {
-    "d": "2026-06-17",
-    "v": 37.3
-   },
    {
     "d": "2026-06-21",
     "v": 33.9
@@ -1573,19 +1567,23 @@
    },
    {
     "d": "2026-12-17",
-    "v": 40.4
+    "v": 46.3
    },
    {
-    "d": "2026-12-18",
-    "v": 40.4
+    "d": "2026-12-20",
+    "v": 46.3
+   },
+   {
+    "d": "2026-12-21",
+    "v": 46.3
    }
   ],
-  "rating": "fear",
-  "previousClose": 32,
-  "previousWeek": 27.8,
-  "previousMonth": 29.9,
-  "updatedAt": "2026-12-18T23:59:51.000Z",
-  "changedAt": "2026-12-18T21:10:18.621Z"
+  "rating": "neutral",
+  "previousClose": 38.6,
+  "previousWeek": 25.8,
+  "previousMonth": 18.6,
+  "updatedAt": "2026-12-21T14:01:46.000Z",
+  "changedAt": "2026-12-21T14:20:14.973Z"
  },
  "putCall": {
   "series": [
@@ -2260,11 +2258,17 @@
     "v": 0.73,
     "equity": 0.58,
     "index": 0.81
+   },
+   {
+    "d": "2026-12-18",
+    "v": 0.74,
+    "equity": 0.52,
+    "index": 0.86
    }
   ],
-  "updatedAt": "2026-12-19T02:03:23.450Z",
+  "updatedAt": "2026-12-21T14:20:24.723Z",
   "fetchedDays": 1,
-  "changedAt": "2026-12-18T14:20:16.104Z"
+  "changedAt": "2026-12-21T14:20:14.973Z"
  },
  "aaii": {
   "series": [
@@ -2451,10 +2455,9 @@
     "bear": 40.2
    }
   ],
-  "updatedAt": "2026-12-18T23:00:28.372Z",
+  "updatedAt": "2026-12-21T14:20:24.824Z",
   "source": "AAII",
-  "changedAt": "2026-12-17T14:20:35.035Z",
-  "stale": true
+  "changedAt": "2026-12-17T14:20:35.035Z"
  },
  "spx": {
   "series": [
@@ -3239,7 +3242,7 @@
     "ma200": 7379.41
    }
   ],
-  "updatedAt": "2026-12-18T16:40:32.000-0500",
+  "updatedAt": "2026-12-18",
   "source": "CNBC",
   "raw": [
    {
