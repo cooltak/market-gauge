@@ -19,6 +19,17 @@ const OUT = new URL('../data.json', import.meta.url)
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
 
+// NYSE の休場日。表は画面側（index.html の NYSE_HOLIDAYS）の1か所だけに持ち、ここでは日付を読み取って使う
+let holidays = new Set()
+try {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8')
+  const table = html.match(/const NYSE_HOLIDAYS = \{([\s\S]*?)\}/)?.[1] ?? ''
+  holidays = new Set([...table.matchAll(/'(\d{4}-\d{2}-\d{2})':/g)].map((m) => m[1]))
+  if (!holidays.size) throw new Error('NYSE_HOLIDAYS の日付が見つからない')
+} catch (e) {
+  console.warn(`休場日の表を読めず（休場日なしとして続行）: ${e.message}`)
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function getJSON(url, headers = {}) {
@@ -258,7 +269,14 @@ async function historyPlusLatest(label, historySources, cnbcSym, prevSeries, kee
   if (out) {
     // 履歴に無い日は前回の行を残す（履歴が1日遅れの時の昨日の行だけでなく、途中の日が抜けていることもある。
     // 2026-12-23: Yahoo の履歴に 12/23 があって 12/22 が無く、12/22 の行が消えた）
-    const map = new Map([...(prevSeries || []), ...out.series].map((p) => [p.d, p.v]))
+    // ただし土日と休場日の行は、履歴の期間の中なら残さない（CNBC の10年債は休場日にもその日付で値を返すことがある。2026-11-26 感謝祭）
+    const first = out.series[0]?.d // 履歴が空の応答なら undefined になり、下の比較がすべて偽＝前回の行を全部残す
+    const last = out.series.at(-1)?.d
+    const kept = (prevSeries || []).filter(({ d }) => {
+      const closed = [0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()) || holidays.has(d)
+      return !(closed && d > first && d < last)
+    })
+    const map = new Map([...kept, ...out.series].map((p) => [p.d, p.v]))
     out.series = [...map.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
       .slice(-keep)
@@ -298,7 +316,7 @@ async function fetchTnx(prev) {
 }
 
 // ---------- CNN Fear & Greed ----------
-async function fetchFearGreed() {
+async function fetchFearGreed(prev) {
   const json = await getJSON('https://production.dataviz.cnn.io/index/fearandgreed/graphdata', {
     Referer: 'https://edition.cnn.com/',
     Origin: 'https://edition.cnn.com',
@@ -318,10 +336,15 @@ async function fetchFearGreed() {
     .sort((a, b) => a[0].localeCompare(b[0]))
     .slice(-130)
     .map(([d, v]) => ({ d, v }))
+  // CNN は NY 20時に「前日の終値」を当日の終値へ切り替える。そのまま使うと画面の前日比がほぼ ±0 になるので、
+  // 同じ日の20時以降の応答では前回の値を引き継ぐ（2026-11-23〜12/15 に7夜あった）
+  const nyHour = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date(fg.timestamp))
+  const keepClose = nyHour >= 20 && prev?.series?.at(-1)?.d === latest && prev.previousClose != null
+  const close = keepClose ? prev.previousClose : fg.previous_close
   return {
     series,
     rating: fg.rating,
-    previousClose: fg.previous_close != null ? round(fg.previous_close, 1) : null,
+    previousClose: close != null ? round(close, 1) : null,
     previousWeek: fg.previous_1_week != null ? round(fg.previous_1_week, 1) : null,
     previousMonth: fg.previous_1_month != null ? round(fg.previous_1_month, 1) : null,
     updatedAt: new Date(fg.timestamp).toISOString(),
@@ -571,7 +594,7 @@ async function main() {
   const jobs = {
     vix: () => fetchVix(prev.vix),
     tnx: () => fetchTnx(prev.tnx),
-    fearGreed: () => fetchFearGreed(),
+    fearGreed: () => fetchFearGreed(prev.fearGreed),
     putCall: () => fetchPutCall(prev.putCall),
     aaii: () => fetchAaii(prev.aaii),
     spx: () => fetchSpx(prev.spx),
