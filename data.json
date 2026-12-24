@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-24T19:29:15.899Z",
+ "generatedAt": "2026-12-24T19:30:16.238Z",
  "errors": {},
  "vix": {
   "series": [
@@ -1048,12 +1048,12 @@
    },
    {
     "d": "2026-12-24",
-    "v": 5.034
+    "v": 5.028
    }
   ],
-  "updatedAt": "2026-12-24T14:29:29.000-0500",
+  "updatedAt": "2026-12-24T14:30:00.000-0500",
   "source": "CNBC",
-  "changedAt": "2026-12-24T19:29:15.899Z"
+  "changedAt": "2026-12-24T19:30:16.238Z"
  },
  "fearGreed": {
   "series": [
@@ -1582,7 +1582,7 @@
   "previousClose": 48.7,
   "previousWeek": 37.4,
   "previousMonth": 11,
-  "updatedAt": "2026-12-24T19:09:48.000Z",
+  "updatedAt": "2026-12-24T19:14:29.000Z",
   "changedAt": "2026-12-24T18:20:19.291Z"
  },
  "putCall": {
@@ -2284,7 +2284,7 @@
     "index": 0.74
    }
   ],
-  "updatedAt": "2026-12-24T19:29:36.293Z",
+  "updatedAt": "2026-12-24T19:30:26.832Z",
   "fetchedDays": 1,
   "changedAt": "2026-12-24T03:12:54.331Z"
  },
@@ -2480,7 +2480,7 @@
     "bear": 33.2
    }
   ],
-  "updatedAt": "2026-12-24T19:29:36.493Z",
+  "updatedAt": "2026-12-24T19:30:27.126Z",
   "source": "AAII",
   "changedAt": "2026-12-24T14:20:34.481Z"
  },
