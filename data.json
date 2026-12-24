@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-24T20:20:16.254Z",
+ "generatedAt": "2026-12-24T20:30:13.364Z",
  "errors": {},
  "vix": {
   "series": [
@@ -1582,7 +1582,7 @@
   "previousClose": 48.7,
   "previousWeek": 37.4,
   "previousMonth": 11,
-  "updatedAt": "2026-12-24T20:04:33.000Z",
+  "updatedAt": "2026-12-24T20:14:38.000Z",
   "changedAt": "2026-12-24T18:20:19.291Z"
  },
  "putCall": {
@@ -2284,7 +2284,7 @@
     "index": 0.74
    }
   ],
-  "updatedAt": "2026-12-24T20:20:26.664Z",
+  "updatedAt": "2026-12-24T20:30:24.282Z",
   "fetchedDays": 1,
   "changedAt": "2026-12-24T03:12:54.331Z"
  },
@@ -2480,7 +2480,7 @@
     "bear": 33.2
    }
   ],
-  "updatedAt": "2026-12-24T20:20:26.918Z",
+  "updatedAt": "2026-12-24T20:30:24.539Z",
   "source": "AAII",
   "changedAt": "2026-12-24T14:20:34.481Z"
  },
