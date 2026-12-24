@@ -675,7 +675,8 @@ function cardHtml(ind, results) {
   const s = src.series
   const r = ind.judge(s, src)
   results[ind.key] = r
-  const v = last(s).v, pv = s.length > 1 ? last(s, 2).v : null
+  // Fear & Greed は CNN の「前日の終値」と比べる（日次の点の最後の2行は同じ値のことが多い）
+  const v = last(s).v, pv = src.previousClose ?? (s.length > 1 ? last(s, 2).v : null)
   const legend = ind.extra
     ? `<div class="legend"><span><i style="background:var(--line)"></i>${ind.sub}</span>${ind.extra
         .map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join('')}</div>`

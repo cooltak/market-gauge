@@ -3,14 +3,17 @@
 // 依存パッケージなし（Node 20+ の fetch を使用）。
 //
 // 取得元:
-//   VIX / 米10年債利回り … Yahoo Finance (^VIX / ^TNX)
+//   VIX                  … Cboe（履歴）＋ CNBC（最新値）
+//   米10年債利回り / S&P500 … CNBC（最新値を前回の data.json に継ぎ足す）。履歴は Yahoo などが取れた回だけ
 //   Fear & Greed Index   … CNN
 //   プット・コール・レシオ … CBOE 日次マーケット統計
 //   SPY の高値・安値・終値・出来高 … nasdaq.com（予備 Yahoo）。ディストリビューション・デー／フォロースルーデー用
 //
 // 1つの取得元が失敗しても、前回の data.json の値を残して他は更新する。
 
+import { realpathSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 
 const OUT = new URL('../data.json', import.meta.url)
 const UA =
@@ -208,6 +211,13 @@ function prevWeekday(d) {
   return t.toISOString().slice(0, 10)
 }
 
+// CNBC の応答の時刻がニューヨーク時間 9:30〜13:00 か（日付だけの応答は false）。13:00 は半日立会いの引け
+function isNyMorning(t) {
+  if (!/T\d{2}:\d{2}/.test(t)) return false
+  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).format(new Date(t))
+  return hm >= '09:30' && hm < '13:00'
+}
+
 function appendPoint(series, q, keep = 130) {
   const map = new Map((series || []).map((p) => [p.d, p.v]))
   map.set(q.d, q.v)
@@ -215,7 +225,9 @@ function appendPoint(series, q, keep = 130) {
   // 2026-11-21: 11/20 の場中の値が 11/19 の欄に残っていた）
   // ただし「前日の終値」が今の値と同じ時は触らない。CNBC は引けの後、日付が今日のまま「前日の終値」を今日の終値に
   // 切り替えるので、そのまま使うと前の日の欄に今日の終値が入る（2026-11-26: 11/19 に 11/20 の、11/23 に 11/24 の終値が入っていた）
-  if (q.pc != null && q.pc !== q.v) {
+  // 引け後も値が動く10年債は「同じ時は触らない」だけでは防げないので、上書きは午前の応答の時だけにする
+  // （2026-12-24: 引け後の回で、前の日の欄に今日の終値が入ることが12回あった）
+  if (q.pc != null && q.pc !== q.v && isNyMorning(q.t)) {
     const prevD = [...map.keys()].filter((d) => d < q.d).sort().at(-1)
     // 上書きするのは「直前の平日」の欄だけ。その日の行が無い時（履歴が1日遅れ等）に、もうひとつ前の日へ書き込まない
     // （2026-11-26: FRED に 11/24 が無く、11/24 の終値が 11/23 の欄に入った）。月曜の前の金曜が祝日の週は直さない（実害なし）
@@ -244,10 +256,13 @@ async function historyPlusLatest(label, historySources, cnbcSym, prevSeries, kee
     console.warn(`${label}: ${e.message}`)
   }
   if (out) {
-    // 履歴の元が1日遅れ（FRED など）の時、前回までに入れた直近の日を落とさない（落とすと昨日の行が消える）
-    const lastHist = out.series.at(-1).d
-    const newer = (prevSeries || []).filter((p) => p.d > lastHist)
-    if (newer.length) out.series = [...out.series, ...newer.map((p) => ({ d: p.d, v: p.v }))].slice(-keep)
+    // 履歴に無い日は前回の行を残す（履歴が1日遅れの時の昨日の行だけでなく、途中の日が抜けていることもある。
+    // 2026-12-23: Yahoo の履歴に 12/23 があって 12/22 が無く、12/22 の行が消えた）
+    const map = new Map([...(prevSeries || []), ...out.series].map((p) => [p.d, p.v]))
+    out.series = [...map.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .slice(-keep)
+      .map(([d, v]) => ({ d, v }))
     if (q && q.d >= out.series.at(-1).d) {
       out.series = appendPoint(out.series, q, keep)
       out.updatedAt = q.t
@@ -290,11 +305,15 @@ async function fetchFearGreed() {
   })
   const fg = json.fear_and_greed
   if (!fg || fg.score == null) throw new Error('CNN: fear_and_greed が空')
+  const latest = nyDate(new Date(fg.timestamp))
   const map = new Map()
   for (const p of json.fear_and_greed_historical?.data || []) {
-    map.set(nyDate(new Date(p.x)), round(p.y, 1))
+    // 日次の点の時刻は「取引日の世界標準時0時」という札なので、ニューヨーク時間に直さない（直すと1日前になる）
+    const d = new Date(p.x).toISOString().slice(0, 10)
+    // 末尾には最新の1点と同じ「瞬間」の点も入っている。NY の夜は世界標準時で翌日になるので、最新より後の日付は捨てる
+    if (d <= latest) map.set(d, round(p.y, 1))
   }
-  map.set(nyDate(new Date(fg.timestamp)), round(fg.score, 1))
+  map.set(latest, round(fg.score, 1))
   const series = [...map.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .slice(-130)
@@ -581,4 +600,7 @@ async function main() {
   if (ok === 0) process.exit(1)
 }
 
-main()
+export { fetchVix, fetchTnx, fetchSpx, fetchFearGreed }
+
+// 直接実行された時だけ動かす（試験から読み込んだ時は動かさない）
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()
