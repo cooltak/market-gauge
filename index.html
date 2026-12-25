@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>買い場ゲージ</title>
 <meta name="description" content="プットコールレシオ・VIX・Fear & Greed・米10年債利回りで買い場を判定">
+<meta name="robots" content="noindex">
 <meta name="theme-color" content="#f6f6f4">
 <meta name="color-scheme" content="light">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -417,7 +418,7 @@ const HELP = {
   },
   vix: {
     title: 'VIX（恐怖指数）',
-    buy: '● 買い場：30 を超えて高値を付けたあと、ゆっくり下がり始めた（直近30日の高値から1割以上低く、3日前より低い）',
+    buy: '● 買い場：30 を超えて高値を付けたあと、ゆっくり下がり始めた（直近30営業日＝約6週間の高値から1割以上低く、3日前より低い）',
     near: '▲ 注目：30 以上（恐怖のピーク圏）、40 以上（非常に高い）。まだ買わず、下がり始めを待つ',
     what: 'S&P500 のオプションから計算する「この先30日の値動きの大きさ」の予想。恐怖が強いほど上がる。',
     memo: '20台はまだ恐怖が足りない。上がっている最中ではなく、高い所から下がり始めが買い場。',
