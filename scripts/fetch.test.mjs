@@ -526,3 +526,46 @@ test('⑨ 前回が無い指標は範囲だけ見る・数でない値は通さ�
   for (const v of [NaN, null, undefined, '20', Infinity]) reject(/範囲外/, 'vix', s9(20, ['2026-11-27', v]), undefined)
   reject(/行が無い/, 'vix', { series: [] }, undefined)
 })
+
+// ---------- ⑩ 履歴は取れたが CNBC の最新値が使えない時・FRED ----------
+const csv = (head, v, w) => `${head}\n${DAYS.map((d, i) => `${d},${i === DAYS.length - 1 ? w : v}`).join('\n')}`
+// 指標・CNBC の記号・履歴の応答（最新の 12/23 だけ、前回と違う値）・12/23 の値・履歴の取得元
+const histories = [
+  ['vix', '.VIX', { 'id=VIXCLS': csv('observation_date,VIXCLS', 16, 16.5) }, 16.5, 'FRED'],
+  ['tnx', 'US10Y', { 'stooq.com/q/d/l/?s=10usy': csv('Date,Close', 5, 5.04) }, 5.04, 'Stooq'],
+  ['spx', '.SPX', { 'id=SP500': csv('observation_date,SP500', 7300, 7310.5) }, 7310.5, 'FRED'],
+]
+for (const [key, sym, history, v, source] of histories) {
+  test(`⑩ ${key}: 履歴だけ取れた回は、取れた行を書いたうえで errors と stale を付ける`, async (t) => {
+    // CNBC が値なし・日付が古い
+    for (const quote of [{}, cnbc(`${v}`, '2026-12-22', `${v}`)]) {
+      const { out, code, log } = await runWith(t, { ...history, [`symbols=${sym}`]: quote })
+      assert.equal(`${out[key].series.at(-1).d} ${out[key].series.at(-1).v}`, `2026-12-23 ${v}`)
+      assert.deepEqual(out.errors, { [key]: `最新値（CNBC）が使えず、履歴（${source}）だけで更新` })
+      assert.equal(out[key].stale, true)
+      assert.equal(out[key].late, undefined) // 受け渡し用の項目は data.json に書かない
+      assert.equal(code, 0)
+      assert.equal(log.filter((l) => l.startsWith(`::warning::✗ ${key}: `)).length, 1)
+      // 次の回で CNBC が取れれば、印は消える
+      const next = await runWith(t, history, out)
+      assert.deepEqual(next.out.errors, {})
+      assert.equal(next.out[key].stale, undefined)
+      assert.equal(next.out[key].series.at(-1).d, '2026-12-24')
+    }
+  })
+}
+
+test('⑩ FRED を使うのは VIX と S&P500 だけ（10年債は呼ばない）', async () => {
+  const ids = []
+  routes = { 'fred.stlouisfed.org': (url) => { ids.push(new URL(url).searchParams.get('id')); return '' }, cnbc: cnbc('5.02%', T, '5%') }
+  for (const fn of [fetchVix, fetchTnx, fetchSpx]) await fn({ series: flat(5) })
+  assert.deepEqual(ids, ['VIXCLS', 'SP500'])
+})
+
+test('⑩ FRED が 200 で HTML を返した時は、値 0 の行を作らず CNBC の継ぎ足しに進む', async (t) => {
+  const html = '<html>\n<style>\nbody { background: rgba(0, 0, 0, 0.5) }\n</style>\n</html>'
+  const { out } = await runWith(t, { 'id=SP500': html })
+  assert.deepEqual(out.errors, {})
+  assert.deepEqual(out.spx.raw.at(-1), { d: '2026-12-24', v: 7330 })
+  assert.equal(out.spx.source, 'CNBC')
+})

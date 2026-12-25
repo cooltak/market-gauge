@@ -29,10 +29,10 @@ jobs:
     timeout-minutes: 10
     steps:
       # 起動した時点の版ではなく main の最新を取る（順番待ちの間に進んだ版と push がぶつからないように）
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: main
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
       # 試験はコードを変えた push の時だけ。定期の回に挟むと、試験の都合で取り込みが止まる道ができる

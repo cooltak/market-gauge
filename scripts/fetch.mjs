@@ -121,14 +121,16 @@ async function cboeSeries(sym, keep = 130) {
   return { series, updatedAt, source: 'CBOE' }
 }
 
-// ---------- FRED（米10年債の公式日次データ、1営業日遅れ）----------
+// ---------- FRED（日次の終値。VIX と S&P500 の予備の履歴）----------
 async function fredSeries(id, keep = 130) {
   const from = new Date(Date.now() - 600 * 86400000).toISOString().slice(0, 10)
   let res, lastErr
   for (let i = 0; i < 1 && !res; i++) {
     try {
+      // FRED は、ブラウザを名乗るのにブラウザでない相手を、返事をしないまま待たせる（2026-12-26 実測:
+      // Chrome の名乗りは時間切れ、自分の名前なら 0.05 秒で 200）。ここだけ UA を使わず、自分の名前を名乗る
       res = await fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${from}`, {
-        headers: { 'User-Agent': UA, Accept: 'text/csv,*/*' },
+        headers: { 'User-Agent': 'market-gauge/1.0', Accept: 'text/csv,*/*' },
         signal: AbortSignal.timeout(8000),
       })
     } catch (e) {
@@ -140,7 +142,7 @@ async function fredSeries(id, keep = 130) {
   const lines = (await res.text()).trim().split('\n').slice(1)
   const series = lines
     .map((l) => l.split(','))
-    .filter(([, v]) => v && v !== '.' && Number.isFinite(parseFloat(v)))
+    .filter(([d, v]) => /^\d{4}-\d{2}-\d{2}$/.test(d) && v && v !== '.' && Number.isFinite(parseFloat(v)))
     .map(([d, v]) => ({ d, v: parseFloat(v) }))
     .slice(-keep)
   if (!series.length) throw new Error(`FRED ${id}: データ空`)
@@ -302,6 +304,8 @@ async function historyPlusLatest(label, historySources, cnbcSym, prevSeries, kee
       out.updatedAt = q.t
       out.source += '+CNBC'
     }
+    // 取れた行は書くが、最新の行は場中の途中の値のままかもしれないので、印を付ける（main で errors と stale にする）
+    if (!q) out.late = `最新値（CNBC）が使えず、履歴（${out.source}）だけで更新`
     return out
   }
   if (q && prevSeries?.length) return { series: appendPoint(prevSeries, q, keep), updatedAt: q.t, source: 'CNBC' }
@@ -320,9 +324,11 @@ async function fetchVix(prev) {
 }
 
 async function fetchTnx(prev) {
+  // FRED の10年債（DGS10）は使わない。財務省の公式値で CNBC と測り方が違い、前日の行だけ FRED になると
+  // 前日比が 0.01〜0.02pt ずれる（2026-12-26 実測: 109日中60日。符号が逆になる日も3日）
   const out = await historyPlusLatest(
     'tnx',
-    [() => cboeSeries('TNX'), () => stooqSeries('10usy.b'), () => fredSeries('DGS10'), yahoo('^TNX')],
+    [() => cboeSeries('TNX'), () => stooqSeries('10usy.b'), yahoo('^TNX')],
     'US10Y',
     prev?.series,
   )
@@ -716,13 +722,13 @@ async function main() {
       continue
     }
     try {
-      const cur = await fn()
+      const { late: quoteLate, ...cur } = await fn()
       checkSeries(key, cur, prev[key], new Date())
       out[key] = cur
       out[key].changedAt = changedAt(out[key], prev[key], out.generatedAt, prev.generatedAt)
       ok++
       console.log(`✓ ${key}: ${out[key].series.length}件 最新=${JSON.stringify(out[key].series.at(-1))}`)
-      const late = lateReason(key, cur, new Date())
+      const late = quoteLate ?? lateReason(key, cur, new Date())
       if (late) {
         fail(key, late)
         out[key].stale = true
