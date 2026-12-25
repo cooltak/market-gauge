@@ -78,6 +78,7 @@ h1 { font-size: 22px; margin: 0; white-space: nowrap; flex-shrink: 0; letter-spa
 .summary.hot { background: var(--hot-bg); border-color: var(--hot); }
 .summary .big { font-size: 18px; font-weight: 700; }
 .summary .sub { font-size: 13px; color: var(--text-2); margin-top: 4px; }
+.summary .asof { display: block; font-size: 13px; color: var(--hot); }
 .dots { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .dot {
   font-size: 12px; padding: 3px 10px; border-radius: 999px;
@@ -136,6 +137,12 @@ h1 { font-size: 22px; margin: 0; white-space: nowrap; flex-shrink: 0; letter-spa
 .status-note { font-size: 13px; color: var(--text); margin: 4px 0 8px; min-height: 1.5em; }
 .rule { font-size: 12px; color: var(--text-3); border-top: 1px solid var(--grid); padding-top: 8px; margin-top: 4px; }
 .meta { font-size: 11px; color: var(--text-3); margin-top: 4px; }
+/* データの古さの一言（1枚に1つだけ。強い順に old → warn → fail → pending） */
+.fresh { font-size: 12px; margin-top: 4px; }
+.fresh.old { color: var(--hot); font-weight: 700; }
+.fresh.warn { color: var(--warn-ink); }
+.fresh.fail { color: var(--hot); }
+.fresh.pending { color: var(--text-3); }
 .stale { color: var(--hot); }
 
 .chart { position: relative; height: 120px; margin: 4px 0; touch-action: pan-y; }
@@ -185,6 +192,7 @@ h1 { font-size: 22px; margin: 0; white-space: nowrap; flex-shrink: 0; letter-spa
       <li>🔥 <b>最強シグナル</b>：「VIXが高値から低下」＋「10年債利回りが急低下」が同時に点灯。</li>
       <li>一時的な急変はダマシのことも。3〜5日の流れで確認し、エントリーは3〜5回に分けて。</li>
       <li>データは市場が開いている間、約10分ごとに自動更新（Fear &amp; Greed は数十分〜の遅れあり）。</li>
+      <li><b>データの古さ</b>：「未着」＝その日の分がまだ公表されていないだけ。「更新が遅れています」＝1営業日遅れ。「古いデータ」＝2営業日以上遅れで、点灯の数に入れない（週1回の AAII は、10日で遅れ・17日で古い扱い）。</li>
     </ul>
   </details>
 </div>
@@ -615,22 +623,24 @@ function ibdChart(el, all) {
   el.onpointerup = (e) => { if (e.pointerType !== 'mouse') setTimeout(hide, 1500) }
 }
 
-function ibdCardHtml(results) {
+function ibdCardHtml(results, fresh) {
   const spy = DATA.spy
   if (!spy?.series?.length) return `<article class="card"><h2>ディストリビューション／フォロースルー</h2><p class="error">データなし${DATA.errors?.spy ? '（取得失敗）' : ''}</p></article>`
   const days = ibdTimeline(spy.series, DATA.spx?.raw)
   const r = ibdJudge(days)
   results.ibd = { ...r, days }
+  const f = fresh.items.ibd
   const p = last(days)
   return `<article class="card" data-key="ibd">
       <div class="card-head">
         <h2>ディストリビューション／フォロースルー${infoBtn('ibd')}<small>IBD流・S&P500（出来高は SPY で代用）</small></h2>
-        <span class="pill ${r.level}">${ICON[r.level]} ${r.label}</span>
+        ${pillHtml(r, f)}
       </div>
       <div class="value-row">
         <span class="value">${p.dd}<small style="font-size:14px;font-weight:500"> 個</small></span>
         <span class="delta">ディストリビューション・デー（直近25日）</span>
       </div>
+      ${freshHtml(f)}
       <div class="status-note">${r.note}</div>
       <div class="legend" style="flex-wrap:wrap;row-gap:2px">
         <span><svg width="9" height="9" aria-hidden="true"><circle cx="4.5" cy="4.5" r="4" fill="var(--hot)"/></svg>DD（大口の売りの日）</span>
@@ -642,7 +652,7 @@ function ibdCardHtml(results) {
       </div>
       <div class="chart" id="chart-ibd" style="height:200px"></div>
       <div class="rule">基準：DD＝前日比−0.2%超の下落＋出来高が前日より多い（25営業日か、その日の終値から+5%で数から外れる）。フォロースルー＝調整中の反発4日目以降に+1.25%以上＋出来高増で点灯、反発の安値を割ったら失敗。4〜5個で警戒・6個で調整入りはゲージ独自の目安。出来高はSPYで代用するので、IBDの公式の数とずれることがあります</div>
-      <div class="meta">${dataDate(spy, 'spy')}・出来高 ${spy.source || ''}</div>
+      <div class="meta">${dataDate(spy, fresh.now)}・出来高 ${spy.source || ''}</div>
       ${infoPop('ibd')}
     </article>`
 }
@@ -654,28 +664,44 @@ const ICON = { on: '●', watch: '▲', calm: '–' }
 const jstFmt = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
 })
-function agoText(t) {
-  const ago = Math.max(0, Math.round((Date.now() - t) / 60000))
+function agoText(t, now) {
+  const ago = Math.max(0, Math.round((now - t) / 60000))
   return ago < 60 ? `${ago}分前` : ago < 1440 ? `${Math.round(ago / 60)}時間前` : `${Math.round(ago / 1440)}日前`
 }
 
-function dataDate(d, key) {
+function dataDate(d, now) {
   const p = last(d.series)
-  const stale = d.stale ? ' <span class="stale">⚠ 取得失敗・前回値</span>' : ''
   // changedAt = 値が最後に変わったのを取得スクリプトが確かめた時刻（scripts/fetch.mjs）
   const t = d.changedAt ? new Date(d.changedAt) : null
-  const upd = t && !Number.isNaN(+t)
-    ? `最終更新 ${jstFmt.format(t)}（${agoText(t)}）・米国 ${md(p.d)} 分`
+  return t && !Number.isNaN(+t)
+    ? `最終更新 ${jstFmt.format(t)}（${agoText(t, now)}）・米国 ${md(p.d)} 分`
     : `最終更新 ${md(p.d)}（米国）`
-  return `${upd}${stale}`
 }
 
-function cardHtml(ind, results) {
+// カードの古さの一言。errors の文字列は画面に出さない（よそのページの HTML が入ることがある）
+function freshHtml(f) {
+  if (!f?.level) return ''
+  const who = f.via ? `${SHORT[f.via]} が` : ''
+  const text = {
+    old: `⚠ 古いデータ（${who}米国 ${md(f.d)} 分・${f.lag}${f.unit}）`,
+    warn: `△ 更新が遅れています（${who}米国 ${md(f.d)} 分）`,
+    fail: '⚠ 取得失敗・前回の値',
+    pending: `${md(f.base)} 分は未着`,
+  }[f.level]
+  return `<div class="fresh ${f.level}">${text}</div>`
+}
+// 古い値の判定は、色と印を付けない（点灯に見せない）
+const pillHtml = (r, f) => f?.level === 'old'
+  ? `<span class="pill">${r.label}</span>`
+  : `<span class="pill ${r.level}">${ICON[r.level]} ${r.label}</span>`
+
+function cardHtml(ind, results, fresh) {
   const src = DATA[ind.key]
   if (!src?.series?.length) return `<article class="card"><h2>${ind.name}</h2><p class="error">データなし${DATA.errors?.[ind.key] ? '（取得失敗）' : ''}</p></article>`
   const s = src.series
   const r = ind.judge(s, src)
   results[ind.key] = r
+  const f = fresh.items[ind.key]
   // Fear & Greed は CNN の「前日の終値」と比べる（日次の点の最後の2行は同じ値のことが多い）
   const v = last(s).v, pv = src.previousClose ?? (s.length > 1 ? last(s, 2).v : null)
   const legend = ind.extra
@@ -685,17 +711,18 @@ function cardHtml(ind, results) {
   return `<article class="card" data-key="${ind.key}">
       <div class="card-head">
         <h2>${ind.name}${infoBtn(ind.key)}<small>${ind.sub}${src.source ? ` · ${src.source}` : ''}</small></h2>
-        <span class="pill ${r.level}">${ICON[r.level]} ${r.label}</span>
+        ${pillHtml(r, f)}
       </div>
       <div class="value-row">
         <span class="value">${ind.signedValue ? signed(v, ind.digits) : fmt(v, ind.digits)}</span>
         <span class="delta">${ind.key === 'aaii' ? '前週比' : '前日比'} ${signed(pv == null ? null : v - pv, ind.digits)}</span>
       </div>
+      ${freshHtml(f)}
       <div class="status-note">${r.note}</div>
       ${legend}
       <div class="chart" id="chart-${ind.key}"></div>
       <div class="rule">基準：${ind.rule}</div>
-      <div class="meta">${dataDate(src, ind.key)}</div>
+      <div class="meta">${dataDate(src, fresh.now)}</div>
       ${infoPop(ind.key)}
     </article>`
 }
@@ -703,8 +730,9 @@ function cardHtml(ind, results) {
 function render() {
   const d = DATA
   const results = {}
-  document.getElementById('cards').innerHTML = INDICATORS.map((ind) => cardHtml(ind, results)).join('')
-  document.getElementById('technical').innerHTML = cardHtml(TECHNICAL, results) + ibdCardHtml(results)
+  const fresh = freshness(d, new Date())
+  document.getElementById('cards').innerHTML = INDICATORS.map((ind) => cardHtml(ind, results, fresh)).join('')
+  document.getElementById('technical').innerHTML = cardHtml(TECHNICAL, results, fresh) + ibdCardHtml(results, fresh)
 
   for (const ind of [...INDICATORS, TECHNICAL]) {
     const el = document.getElementById(`chart-${ind.key}`)
@@ -713,48 +741,88 @@ function render() {
   const ibdEl = document.getElementById('chart-ibd')
   if (ibdEl && results.ibd?.days?.length) ibdChart(ibdEl, results.ibd.days)
 
-  const on = INDICATORS.filter((i) => results[i.key]?.level === 'on')
-  const strongest = results.vix?.level === 'on' && results.tnx?.level === 'on'
   const sum = document.getElementById('summary')
+  const { big, notes, strongest } = summarize(results, fresh)
+  const t = new Date(d.generatedAt)
   sum.className = 'summary' + (strongest ? ' hot' : '')
-  let big, sub
-  if (strongest) {
-    big = '🔥 最強の買いシグナル点灯'
-    sub = 'VIXが高値から低下 ＋ 10年債利回りが急低下。分割で買い向かう局面です。'
-  } else if (on.length >= 3) {
-    big = `● ${INDICATORS.length}指標中 ${on.length}個が恐怖サイン`
-    sub = '市場はかなり恐怖に傾いています。下のテクニカル（50日線の回復）も確認を。'
-  } else if (on.length >= 1) {
-    big = `● ${INDICATORS.length}指標中 ${on.length}個が恐怖サイン`
-    sub = '一部で恐怖が出ています。まだ「もうはまだなり」の可能性も。'
-  } else {
-    const watch = INDICATORS.filter((i) => results[i.key]?.level === 'watch').length
-    big = '– 買い場サインなし'
-    sub = watch >= 2
-      ? `恐怖が高まりつつあります（注目 ${watch}個）。まだ点灯はなし、引き続き観察を。`
-      : '今は恐怖が足りない状態。いつもどおり積立でOK。'
-  }
-  sum.innerHTML = `<div class="big">${big}</div><div class="sub">${sub}</div>
+  sum.innerHTML = `<div class="big">${fresh.stopped ? `<span class="asof">${jstFmt.format(t)} 時点</span>` : ''}${big}</div>
+    ${notes.map((n) => `<div class="sub">${n}</div>`).join('')}
     <div class="dots">${INDICATORS.map((i) => {
-      const r = results[i.key]
-      return `<span class="dot ${r?.level || ''}">${r ? ICON[r.level] : '?'} ${i.name.replace(/（.*）/, '')}</span>`
+      const r = results[i.key], f = fresh.items[i.key]
+      const name = i.name.replace(/（.*）/, '')
+      if (f?.level === 'old') return `<span class="dot">⚠ ${name}（${ofDate(f)}）</span>`
+      return `<span class="dot ${r?.level || ''}">${r ? ICON[r.level] : '?'} ${name}${warnDate(f)}</span>`
     }).join('')}</div>
     ${results.spx || results.ibd ? `<div class="sub">テクニカル：${[
-      results.spx && `${ICON[results.spx.level]} S&P500 ${results.spx.label}`,
-      results.ibd && `${ICON[results.ibd.level]} IBD流 ${results.ibd.label}`,
+      results.spx && techText('S&P500', results.spx, fresh.items.spx),
+      results.ibd && techText('IBD流', results.ibd, fresh.items.ibd),
     ].filter(Boolean).join(' ／ ')}</div>` : ''}`
 
-  const t = new Date(d.generatedAt)
-  document.getElementById('updated').textContent = `${jstFmt.format(t)}（${agoText(t)}）`
-  renderMarket()
+  document.getElementById('updated').textContent = `${jstFmt.format(t)}（${agoText(t, fresh.now)}）`
+  renderMarket(fresh)
+}
+
+// 何日分の値か。遅れの元がほかの指標なら、その名前を付ける（10年債と IBD流 は S&P500 の値も使う）
+const ofDate = (f) => `${f.via ? `${SHORT[f.via]} が ` : ''}${md(f.d)} 分`
+const warnDate = (f) => f?.level === 'warn' ? `（${ofDate(f)}）` : ''
+const techText = (name, r, f) => f?.level === 'old'
+  ? `${name} 判定できません（${ofDate(f)}）`
+  : `${ICON[r.level]} ${name} ${r.label}${warnDate(f)}`
+
+// まとめ欄の大きい字と説明。「古い」指標は点灯の数と最強シグナルから外し、外したことを書く（「注意」は数に入れる）
+function summarize(results, fresh) {
+  const isOld = (key) => fresh.items[key]?.level === 'old'
+  const old = INDICATORS.filter((i) => isOld(i.key))
+  const used = INDICATORS.filter((i) => !isOld(i.key))
+  const on = used.filter((i) => results[i.key]?.level === 'on')
+  const unknown = ['vix', 'tnx'].filter(isOld) // 最強シグナルの材料
+  const strongest = !unknown.length && results.vix?.level === 'on' && results.tnx?.level === 'on'
+  const notes = []
+  let big
+  if (strongest) { // 材料の VIX と10年債が新しければ、ほかの指標が古くても言う
+    big = '🔥 最強の買いシグナル点灯'
+    notes.push('VIXが高値から低下 ＋ 10年債利回りが急低下。分割で買い向かう局面です。')
+  } else if (old.filter((i) => i.key !== 'aaii').length >= 2) { // 日次4つのうち2つ以上
+    big = '判定できません（データが古い）'
+    if (used.length) notes.push(`残り${used.length}指標では ${on.length}個が恐怖サイン。`)
+  } else if (on.length >= 1) {
+    big = `● ${used.length}指標中 ${on.length}個が恐怖サイン`
+    notes.push(on.length >= 3
+      ? '市場はかなり恐怖に傾いています。下のテクニカル（50日線の回復）も確認を。'
+      : '一部で恐怖が出ています。まだ「もうはまだなり」の可能性も。')
+  } else {
+    const watch = used.filter((i) => results[i.key]?.level === 'watch').length
+    big = old.length ? `– ${used.length}指標中 0個が恐怖サイン` : '– 買い場サインなし'
+    if (watch >= 2) notes.push(`恐怖が高まりつつあります（注目 ${watch}個）。まだ点灯はなし、引き続き観察を。`)
+    else if (!old.length) notes.push('今は恐怖が足りない状態。いつもどおり積立でOK。')
+  }
+  if (unknown.length) {
+    const why = unknown.map((k) => fresh.items[k]).map((f) => `${SHORT[f.src].replace(/\w$/, '$& ')}が ${md(f.d)} 分`)
+    notes.push(`最強シグナルは判定できません（${[...new Set(why)].join('、')}のまま）`)
+  }
+  // 自分の値が古い指標だけ、その時点の点灯を言う（via の付く指標は、日付の違う値を混ぜた判定なので言えない）
+  const own = old.filter((i) => !fresh.items[i.key].via)
+  if (own.length) {
+    const lit = own.filter((i) => results[i.key]?.level === 'on')
+    const day = (i) => md(fresh.items[i.key].d)
+    const out = `${own.map((i) => SHORT[i.key]).join('、')}は古いので除外`
+    notes.push(own.length === 1
+      ? `${out}（${day(own[0])} の時点では点灯${lit.length ? '' : 'なし'}）`
+      : `${out}。最後の値では${lit.length ? ` ${lit.map((i) => `${SHORT[i.key]}（${day(i)}）`).join('、')}が点灯` : 'どれも点灯なし'}`)
+  }
+  for (const i of old.filter((i) => fresh.items[i.key].via)) notes.push(`${SHORT[i.key]}は ${ofDate(fresh.items[i.key])}のままなので除外`)
+  return { big, notes, strongest }
 }
 
 // ---- 米国市場の開閉と次の更新時刻 ----
+const nyFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
+})
+// NY の日付（YYYY-MM-DD）と、0時からの分
 const nyParts = (t) => {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
-  }).formatToParts(t).map((x) => [x.type, x.value]))
-  return { wd: p.weekday, min: +p.hour * 60 + +p.minute }
+  const p = Object.fromEntries(nyFmt.formatToParts(t).map((x) => [x.type, x.value]))
+  return { ymd: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute }
 }
 // NYSE 公式の休場日・短縮取引日（https://www.nyse.com/markets/hours-calendars・2026-11-21 確認）。
 // 公式の掲載は2028年まで。2029年以降は NYSE が発表したら書き足す（無ければ平日は開場扱いになるだけ）
@@ -769,30 +837,100 @@ const NYSE_HOLIDAYS = {
   '2028-06-19': 'ジューンティーンス', '2028-07-04': '独立記念日', '2028-09-04': 'レイバーデー', '2028-11-23': '感謝祭', '2028-12-25': 'クリスマス',
 }
 const NYSE_EARLY_CLOSE = ['2026-11-27', '2026-12-24', '2027-11-26', '2028-07-03', '2028-11-24'] // 13:00 引け
-const nyYmd = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(t)
+// 日付は YYYY-MM-DD の文字列で持ち、曜日と足し引きは世界標準時で計算する（端末の時差に左右されない）
+const ymdMs = (ymd) => { const [y, m, d] = ymd.split('-'); return Date.UTC(y, m - 1, d) }
+const isSession = (ymd) => ![0, 6].includes(new Date(ymdMs(ymd)).getUTCDay()) && !NYSE_HOLIDAYS[ymd]
+const closeMin = (ymd) => NYSE_EARLY_CLOSE.includes(ymd) ? 780 : 960 // 13:00 / 16:00
 const isOpen = (t) => {
-  const { wd, min } = nyParts(t)
-  const ymd = nyYmd(t)
-  const close = NYSE_EARLY_CLOSE.includes(ymd) ? 780 : 960 // 13:00 / 16:00
-  return !['Sat', 'Sun'].includes(wd) && !NYSE_HOLIDAYS[ymd] && min >= 570 && min < close // 9:30〜
+  const { ymd, min } = nyParts(t)
+  return isSession(ymd) && min >= 570 && min < closeMin(ymd) // 9:30〜
+}
+
+// ---- データの古さ（data.json と今の時刻だけで決まる） ----
+const SHORT = { putCall: 'プット・コール', vix: 'VIX', fearGreed: 'F&G', aaii: 'AAII', tnx: '10年債', spx: 'S&P500', spy: 'SPY' }
+const LATE_KEYS = ['putCall', 'spy'] // 当日分が引けの後すぐには出ない指標。翌営業日の NY 10:00 までは「未着」
+const FRESH_RANK = { old: 2, warn: 1 }
+
+const prevSession = (ymd) => {
+  do ymd = new Date(ymdMs(ymd) - 86400000).toISOString().slice(0, 10); while (!isSession(ymd))
+  return ymd
+}
+// 引けから after 分が過ぎた、いちばん新しい営業日（場中・開場前・週末・休場日は前の営業日）
+const lastClosed = ({ ymd, min }, after = 0) =>
+  isSession(ymd) && min >= closeMin(ymd) + after ? ymd : prevSession(ymd)
+// 遅れ＝値の日付 d より後で、base（営業日）以前にある営業日の数。
+// VIX と F&G には休場日の行もあるので、営業日の一覧の中の位置では引かない
+const sessionsLate = (d, base) => {
+  let n = 0
+  for (let x = base; x > d; x = prevSession(x)) n++
+  return n
+}
+
+function freshness(data, now) {
+  const ny = nyParts(now)
+  const base = lastClosed(ny)
+  // プット・コールと SPY で、もう締切（翌営業日の NY 10:00）を過ぎた営業日
+  const lateBase = isSession(ny.ymd) && ny.min >= 600 ? prevSession(ny.ymd) : prevSession(prevSession(ny.ymd))
+  const one = (key) => {
+    const d = data[key]?.series?.at(-1)?.d
+    if (!d) return null
+    const f = { src: key, d, base, unit: '営業日遅れ', lag: sessionsLate(d, base), level: '' }
+    if (key === 'aaii') { // 週1回・NY の日付で数える
+      f.unit = '日前'
+      f.lag = (ymdMs(ny.ymd) - ymdMs(d)) / 86400000
+      f.level = f.lag >= 17 ? 'old' : f.lag >= 10 ? 'warn' : ''
+    } else {
+      const late = LATE_KEYS.includes(key) ? sessionsLate(d, lateBase) : f.lag
+      f.level = late >= 2 ? 'old' : late === 1 ? 'warn' : ''
+    }
+    if (!f.level) f.level = data.errors?.[key] || data[key].stale ? 'fail' : f.lag > 0 && key !== 'aaii' ? 'pending' : ''
+    return f
+  }
+  // ほかの指標の値も使う判定は、遅い方の古さにする（via ＝ 遅れの元がほかの指標の時の、その指標）
+  const withOther = (key, other) => {
+    const f = one(key), o = one(other)
+    const worse = f && o && ((FRESH_RANK[o.level] || 0) - (FRESH_RANK[f.level] || 0) || (FRESH_RANK[o.level] ? o.lag - f.lag : 0)) > 0
+    return worse ? { ...o, via: other } : f
+  }
+
+  const gen = new Date(data.generatedAt)
+  const genNy = nyParts(gen)
+  const closed = lastClosed(ny, 30)
+  const stopped =
+    genNy.ymd < closed || (genNy.ymd === closed && genNy.min < closeMin(closed)) || // 引けの後の回が来ていない
+    (isSession(ny.ymd) && ny.min >= 600 && ny.min < closeMin(ny.ymd) + 30 && now - gen > 45 * 60000) // 場中（10:00〜）と引けの後の30分に、45分より古い
+  return {
+    now, stopped,
+    items: {
+      putCall: one('putCall'), vix: one('vix'), fearGreed: one('fearGreed'), aaii: one('aaii'),
+      tnx: withOther('tnx', 'spx'), spx: one('spx'), ibd: withOther('spy', 'spx'),
+    },
+  }
 }
 // 時報係（sos-new の cron）が使う GitHub の鍵の期限。作り直したらここを更新する
 const TOKEN_EXPIRES = '2027-11-20'
 
-function renderMarket() {
+function renderMarket({ now, stopped }) {
   const el = document.getElementById('market')
-  const now = new Date()
+  const gen = new Date(DATA.generatedAt)
+  const trouble = loadFailed ? `読み込めませんでした（${jstFmt.format(gen)} のデータを表示中）`
+    : stopped ? `自動更新が止まっています（最後は${agoText(gen, now)}）` : ''
+  const warn = trouble && `<div class="stale"><b>⚠ ${trouble}</b></div>`
   const daysLeft = Math.ceil((new Date(TOKEN_EXPIRES + 'T00:00:00+09:00') - now) / 86400000)
   const tokenWarn = daysLeft <= 14
     ? `<div class="stale">⚠ 自動更新用のGitHubの鍵が${daysLeft > 0 ? `あと${daysLeft}日で` : ''}期限切れ${daysLeft > 0 ? 'になります' : 'です'}（${TOKEN_EXPIRES}）。Claudeに「market-gaugeの鍵を作り直したい」と伝えてください。</div>`
     : ''
-  const early = NYSE_EARLY_CLOSE.includes(nyYmd(now)) ? '（今日は現地13:00に閉まる短縮取引）' : ''
+  const early = NYSE_EARLY_CLOSE.includes(nyParts(now).ymd) ? '（今日は現地13:00に閉まる短縮取引）' : ''
   if (isOpen(now)) {
-    el.innerHTML = `<b class="open">● 米国市場オープン中</b>${early}・約10分ごとに自動更新` + tokenWarn
+    el.innerHTML = `<b class="open">● 米国市場オープン中</b>${early}${warn || '・約10分ごとに自動更新'}` + tokenWarn
     return
   }
-  const holiday = NYSE_HOLIDAYS[nyYmd(now)]
+  const holiday = NYSE_HOLIDAYS[nyParts(now).ymd]
   const closedLabel = holiday ? `– 米国市場は休場（${holiday}）` : '– 米国市場クローズ中'
+  if (warn) {
+    el.innerHTML = `<b>${closedLabel}</b>${warn}` + tokenWarn
+    return
+  }
   let t = new Date(Math.ceil(now / 60000) * 60000)
   for (let i = 0; i < 4 * 24 * 60 && !isOpen(t); i++) t = new Date(t.getTime() + 60000)
   const jst = new Intl.DateTimeFormat('ja-JP', {
@@ -801,15 +939,26 @@ function renderMarket() {
   el.innerHTML = `<b>${closedLabel}</b>・次の更新は ${jst}ごろ〜` + tokenWarn
 }
 
+// 成否を返す。失敗しても前のデータがあれば、それで描き直す（古さの判定もやり直す）
+let loadFailed = false
 async function load() {
+  let prev // 新しいデータに替える直前の DATA（描けなかった時に戻す）
   try {
     const res = await fetch(`data.json?t=${Date.now()}`, { cache: 'no-store' })
     if (!res.ok) throw new Error(res.status)
-    DATA = await res.json()
+    const next = await res.json()
+    prev = DATA
+    DATA = next
+    loadFailed = false
     render()
+    return true
   } catch (e) {
+    if (prev !== undefined) DATA = prev
+    loadFailed = true
+    if (DATA) { render(); return false }
     document.getElementById('cards').innerHTML = `<p class="error">データを読み込めませんでした（${e.message}）</p>`
     document.getElementById('updated').textContent = '読み込み失敗'
+    return false
   }
 }
 
@@ -826,8 +975,9 @@ async function refresh() {
   ptr.classList.remove('dragging')
   ptr.textContent = '更新中…'
   ptrShow(0)
-  await load()
-  ptr.textContent = DATA ? '✓ 最新のデータです' : '読み込み失敗'
+  const ok = await load()
+  ptr.textContent = !ok ? '⚠ 読み込めませんでした'
+    : freshness(DATA, new Date()).stopped ? '⚠ 自動更新が止まっています' : '✓ 最新のデータです'
   setTimeout(() => { ptrHide(); refreshing = false }, 900)
 }
 
@@ -853,7 +1003,11 @@ addEventListener('touchend', () => {
 })
 
 document.getElementById('reload').onclick = refresh
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load() })
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return
+  if (DATA) render() // 通信を待つ間も、今の時刻で古さを言う
+  load()
+})
 setInterval(() => { if (!document.hidden) load() }, 10 * 60 * 1000)
 let rt
 addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => DATA && render(), 150) })
