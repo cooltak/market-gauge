@@ -10,6 +10,7 @@
 //   SPY の高値・安値・終値・出来高 … nasdaq.com（予備 Yahoo）。ディストリビューション・デー／フォロースルーデー用
 //
 // 1つの取得元が失敗しても、前回の data.json の値を残して他は更新する。
+// 取れた値も書く前に検査し（checkSeries）、あり得ない値・古い日付なら失敗と同じ扱いにする。
 
 import { realpathSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -47,6 +48,10 @@ async function getJSON(url, headers = {}) {
 // ニューヨーク時間での日付 (YYYY-MM-DD)
 const nyDate = (d) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(d)
+
+// ニューヨーク時間での時刻 (HH:MM)
+const nyTime = (d) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).format(d)
 
 const round = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n
 
@@ -225,7 +230,7 @@ function prevWeekday(d) {
 // CNBC の応答の時刻がニューヨーク時間 9:30〜13:00 か（日付だけの応答は false）。13:00 は半日立会いの引け
 function isNyMorning(t) {
   if (!/T\d{2}:\d{2}/.test(t)) return false
-  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).format(new Date(t))
+  const hm = nyTime(new Date(t))
   return hm >= '09:30' && hm < '13:00'
 }
 
@@ -260,11 +265,22 @@ async function historyPlusLatest(label, historySources, cnbcSym, prevSeries, kee
   } catch (e) {
     console.warn(`${label}: 履歴ソース全滅 → CNBCで継ぎ足し`)
   }
+  const isOld = (q) => q.d < prevSeries?.at(-1)?.d
   let q = null
   try {
     q = await cnbcQuote(cnbcSym)
+    // CNBC は同じ日の中で新旧の応答を交互に返すことがある（2026-11-24）。古い時は1回だけ取り直す
+    if (isOld(q)) {
+      await sleep(1000)
+      q = await cnbcQuote(cnbcSym)
+    }
   } catch (e) {
     console.warn(`${label}: ${e.message}`)
+  }
+  // 前回の最新日より古い日付の応答は使わない（過去の日の正しい終値を上書きしてしまう）
+  if (q && isOld(q)) {
+    console.warn(`${label}: CNBC の日付が古いので使わない（${q.d}）`)
+    q = null
   }
   if (out) {
     // 履歴に無い日は前回の行を残す（履歴が1日遅れの時の昨日の行だけでなく、途中の日が抜けていることもある。
@@ -381,7 +397,10 @@ async function fetchPutCall(prev) {
       )
       const ratios = json.ratios || []
       const total = pickRatio(ratios, 'TOTAL PUT/CALL RATIO')
-      if (total != null) {
+      if (total != null && !CHECKS.putCall.ok({ v: total })) {
+        // 足さない（1日分だけおかしいまま直らない時に、指標が丸ごと止まり続けないように）
+        console.warn(`CBOE ${d}: 範囲外の値なので使わない（${total}）`)
+      } else if (total != null) {
         have.set(d, {
           d,
           v: total,
@@ -465,8 +484,12 @@ async function yahooSpy() {
   const q = r?.indicators?.quote?.[0]
   if (!r?.timestamp || !q) throw new Error('Yahoo SPY: 結果が空')
   return r.timestamp
-    .map((t, i) => ({ d: nyDate(new Date(t * 1000)), v: round(q.close[i]), h: round(q.high[i]), l: round(q.low[i]), vol: q.volume[i] }))
-    .filter(okBar)
+    .map((t, i) => {
+      // 値の無い日（null）は round で 0 になるので、その前に落とす
+      if ([q.close[i], q.high[i], q.low[i]].includes(null)) return null
+      return { d: nyDate(new Date(t * 1000)), v: round(q.close[i]), h: round(q.high[i]), l: round(q.low[i]), vol: q.volume[i] }
+    })
+    .filter((p) => p && okBar(p))
     .map(fixVol)
 }
 
@@ -561,10 +584,81 @@ async function fetchAaii(prev) {
       `AAII: 表を読み取れず（${html.length}文字, title=${title}, 抜粋=${JSON.stringify(html.slice(Math.max(0, i - 200), i + 400))}）`,
     )
   }
+  // 範囲外の行は足さない（1行だけおかしいまま直らない時に、指標が丸ごと止まり続けないように）。全部おかしい時は失敗にする
+  const good = rows.filter(CHECKS.aaii.ok)
+  for (const r of rows) if (!good.includes(r)) console.warn(`AAII: 範囲外の行なので使わない ${JSON.stringify(r)}`)
+  if (!good.length) throw new Error(`AAII: 範囲内の行が無い（${rows.length}行）`)
   const have = new Map((prev?.series || []).map((p) => [p.d, p]))
-  for (const r of rows) have.set(r.d, r)
+  for (const r of good) have.set(r.d, r)
   const series = [...have.values()].sort((a, b) => a.d.localeCompare(b.d)).slice(-104)
   return { series, updatedAt: new Date().toISOString(), source: 'AAII' }
+}
+
+// ---------- 書く前の検査 ----------
+// 範囲は「あり得ない値」だけを弾く広さ。Number.isFinite を通すので、数でない値（NaN・文字・null）も弾く
+const within = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi
+// ok      … 1行の値の範囲（全部の行に掛ける）
+// maxMove … 最新の行の前日比の上限
+// holiday … 最新日が休場日なら弾くか。VIX・10年債・F&G は休場日にも値が出るので見ない
+// past    … 過去の行が前回から大きく変わっていないかを見る項目。F&G は確定値への書き換えだけで5%を超えるので見ない
+// pastMove … その変化の上限（書かなければ5%）。VIX は場中の値が残った日を引け値で直す時に2〜3割動くことがあり、
+//            5%だと正しい引け値を弾き続けて戻らなくなるので広げる
+const CHECKS = {
+  spx: { ok: (p) => within(p.v, 1000, 30000), maxMove: 0.25, holiday: true, past: ['v'] },
+  tnx: { ok: (p) => within(p.v, 0.1, 20), past: ['v'] },
+  vix: { ok: (p) => within(p.v, 5, 150), past: ['v'], pastMove: 0.5 },
+  putCall: { ok: (p) => within(p.v, 0.2, 5), holiday: true },
+  fearGreed: { ok: (p) => within(p.v, 0, 100) },
+  aaii: { ok: (p) => [p.bull, p.neutral, p.bear].every((v) => within(v, 0, 100)) && within(p.bull + p.neutral + p.bear, 95, 105) },
+  spy: { ok: (p) => [p.v, p.h, p.l].every((v) => within(v, 50, 3000)), holiday: true, past: ['v', 'h', 'l'] },
+}
+
+// 変な値で良い値を上書きしないための検査。外れたら例外を投げる（main で取得失敗と同じ道に入り、前回の値が残る）
+function checkSeries(key, cur, prev, now) {
+  const { ok, maxMove, holiday, past = [], pastMove = 0.05 } = CHECKS[key]
+  // S&P500 は200日線の元になる raw（330行）を見る
+  const rows = cur.raw ?? cur.series
+  const old = prev?.raw ?? prev?.series ?? []
+  const last = rows.at(-1)
+  if (!last) throw new Error('検査: 行が無い')
+  const bad = rows.find((p) => !ok(p))
+  if (bad) throw new Error(`検査: 範囲外の値 ${JSON.stringify(bad)}`)
+  if (maxMove && rows.length > 1 && !within(last.v / rows.at(-2).v - 1, -maxMove, maxMove)) {
+    throw new Error(`検査: 前日比が大きすぎる ${rows.at(-2).v} → ${last.v}（${last.d}）`)
+  }
+  if (!old.length) return // 前回が無い指標は範囲だけ見る
+
+  const oldLast = old.at(-1).d
+  if (last.d < oldLast) throw new Error(`検査: 最新日が後戻り ${oldLast} → ${last.d}`)
+  if (last.d > nyDate(now)) throw new Error(`検査: 最新日が未来 ${last.d}`)
+  if ([0, 6].includes(new Date(`${last.d}T00:00:00Z`).getUTCDay())) throw new Error(`検査: 最新日が土日 ${last.d}`)
+  if (holiday && holidays.has(last.d)) throw new Error(`検査: 最新日が休場日 ${last.d}`)
+  if (rows.length < old.length * 0.9) throw new Error(`検査: 行数が減りすぎ ${old.length} → ${rows.length}`)
+  // 比べるのは前回の最新日より前の行だけ（前回の最新日の行は、場中の値が引け値に替わるので大きく動く）
+  const oldRows = new Map(old.filter((p) => p.d < oldLast).map((p) => [p.d, p]))
+  for (const p of rows) {
+    const o = oldRows.get(p.d)
+    const f = o && past.find((k) => !within(p[k] / o[k] - 1, -pastMove, pastMove))
+    if (f) throw new Error(`検査: 過去の行が${pastMove * 100}%を超えて変化 ${p.d} ${f} ${o[f]} → ${p[f]}`)
+  }
+}
+
+// プット・コールと SPY は、取得元に断られ続けても前回の行を返すので失敗にならない。
+// 締切（翌営業日の NY 10:00）を過ぎた営業日の分がまだ無ければ、遅れの説明を返す（遅れていなければ null）。
+// 数え方は画面側（index.html の lateBase）と同じ
+function lateReason(key, cur, now) {
+  if (key !== 'putCall' && key !== 'spy') return null
+  const isClosed = (d) => [0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()) || holidays.has(d)
+  const prevSession = (d) => {
+    do d = prevWeekday(d)
+    while (holidays.has(d))
+    return d
+  }
+  const today = nyDate(now)
+  let d = prevSession(today)
+  if (isClosed(today) || nyTime(now) < '10:00') d = prevSession(d)
+  const last = cur.series.at(-1).d
+  return last < d ? `最新日が古い（${last}。${d} の分が取れていない）` : null
 }
 
 // ---------- main ----------
@@ -584,11 +678,20 @@ function changedAt(cur, prev, now, prevGeneratedAt) {
   return t.toISOString()
 }
 
+// Actions の ::warning:: は1行なので、改行をつぶす（取得元の HTML が混ざることがある）
+const oneLine = (s) => String(s).replace(/\s+/g, ' ')
+
 async function main() {
   let prev = {}
   try {
     prev = JSON.parse(await readFile(OUT, 'utf8'))
-  } catch {}
+  } catch (e) {
+    // まだ無い時だけ空から始める。あるのに読めない時に進むと、取り直せない履歴（S&P500 の330日分など）が消える
+    if (e.code !== 'ENOENT') {
+      console.log(`::error::data.json を読めないので、何も書かずに終わる: ${oneLine(e.message)}`)
+      process.exit(1)
+    }
+  }
 
   const out = { generatedAt: new Date().toISOString(), errors: {} }
   const jobs = {
@@ -600,6 +703,10 @@ async function main() {
     spx: () => fetchSpx(prev.spx),
     spy: () => fetchSpy(prev.spy),
   }
+  const fail = (key, message) => {
+    out.errors[key] = message
+    console.log(`::warning::✗ ${key}: ${oneLine(message)}`)
+  }
   let ok = 0
   // ONLY=putCall,vix のように指定すると一部だけ取得（テスト用）
   const only = process.env.ONLY?.split(',')
@@ -609,13 +716,19 @@ async function main() {
       continue
     }
     try {
-      out[key] = await fn()
+      const cur = await fn()
+      checkSeries(key, cur, prev[key], new Date())
+      out[key] = cur
       out[key].changedAt = changedAt(out[key], prev[key], out.generatedAt, prev.generatedAt)
       ok++
       console.log(`✓ ${key}: ${out[key].series.length}件 最新=${JSON.stringify(out[key].series.at(-1))}`)
+      const late = lateReason(key, cur, new Date())
+      if (late) {
+        fail(key, late)
+        out[key].stale = true
+      }
     } catch (e) {
-      console.error(`✗ ${key}: ${e.message}`)
-      out.errors[key] = e.message
+      fail(key, e.message)
       if (prev[key]) out[key] = { ...prev[key], stale: true }
     }
   }
@@ -623,7 +736,7 @@ async function main() {
   if (ok === 0) process.exit(1)
 }
 
-export { fetchVix, fetchTnx, fetchSpx, fetchFearGreed }
+export { fetchVix, fetchTnx, fetchSpx, fetchFearGreed, checkSeries, main }
 
 // 直接実行された時だけ動かす（試験から読み込んだ時は動かさない）
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()

@@ -1,20 +1,30 @@
-// fetch.mjs の試験。`node --test scripts/` で動く。通信はすべて偽物（ネットには出ない）。
+// fetch.mjs の試験。`node --test scripts/fetch.test.mjs` で動く（Node 22 はフォルダの指定を展開しない）。通信はすべて偽物（ネットには出ない）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { fetchVix, fetchTnx, fetchSpx, fetchFearGreed } from './fetch.mjs'
 
 console.warn = () => {} // 「取得元が取れなかった」の注意書きは試験では出さない
 
-// URL に含まれる文字 → 応答の中身。どれにも当たらない取得元は 403（取れない）にする
+// fetch.mjs の写しと、休場日だけの index.html を一時フォルダに置いて動かす（本物の表の日付にも data.json にも触れない）
+const HOLIDAYS = ['2026-11-26', '2026-12-25']
+const box = await mkdtemp(join(tmpdir(), 'fetch-main-'))
+test.after(() => rm(box, { recursive: true }))
+await mkdir(join(box, 'scripts'))
+await copyFile(new URL('./fetch.mjs', import.meta.url), join(box, 'scripts', 'fetch.mjs'))
+await writeFile(join(box, 'index.html'), `const NYSE_HOLIDAYS = { ${HOLIDAYS.map((d) => `'${d}': ''`).join(', ')} }`)
+const { fetchVix, fetchTnx, fetchSpx, fetchFearGreed, checkSeries, main } = await import(pathToFileURL(join(box, 'scripts', 'fetch.mjs')))
+const DATA = join(box, 'data.json')
+
+// URL に含まれる文字 → 応答の中身（関数なら、URL を渡して呼んだ結果）。どれにも当たらない取得元は 403（取れない）にする
 let routes = {}
 globalThis.fetch = async (url) => {
   const hit = Object.entries(routes).find(([k]) => String(url).includes(k))
   if (!hit) return { ok: false, status: 403 }
-  return { ok: true, status: 200, json: async () => hit[1], text: async () => String(hit[1]) }
+  const body = typeof hit[1] === 'function' ? hit[1](String(url)) : hit[1]
+  return { ok: true, status: 200, json: async () => body, text: async () => String(body) }
 }
 const cnbc = (last, t, pc) => ({
   FormattedQuoteResult: { FormattedQuote: [{ last, last_time: t, previous_day_closing: pc }] },
@@ -177,6 +187,12 @@ test('④ index.html の表が読めない時は、警告を1行出して休場�
   }
 })
 
+test('④ 本物の index.html の表が読める（どの日付があるかは見ない）', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  await import('./fetch.mjs?real')
+  assert.equal(warn.mock.callCount(), 0)
+})
+
 // ---------- ⑤ Fear & Greed の「前日の終値」を夜に書き換えない ----------
 // 2026-12-10 の実例: 20時に previous_close が 28.8（12/9 の終値）から 24.1（12/10 の終値）へ切り替わった
 const fgRun = async (prev, timestamp, score, previous_close) => {
@@ -202,4 +218,311 @@ test('⑤ F&G: 20時より前・前回が無い・前回が別の日・前回が
   assert.equal((await fgRun(undefined, night, 24.1, 24.1)).previousClose, 24.1)
   assert.equal((await fgRun({ ...prev, series: rows(['2026-12-09', 28.8]) }, night, 24.1, 24.1)).previousClose, 24.1)
   assert.equal((await fgRun({ ...prev, previousClose: null }, night, 24.1, 24.1)).previousClose, 24.1)
+})
+
+// ---------- ⑥ 書く前の検査（data.json の書き込みまで通す）----------
+// 時刻は 2026-12-24（木）NY 10:00 に固定し、写しの main() を動かす
+const NOW = '2026-12-24T15:00:00Z'
+// 営業日の一覧（end から n 日さかのぼる）
+const bizDays = (end, n) => {
+  const out = []
+  for (let t = Date.parse(end); out.length < n; t -= 86400e3) {
+    const d = new Date(t)
+    const s = d.toISOString().slice(0, 10)
+    if (d.getUTCDay() % 6 && !HOLIDAYS.includes(s)) out.unshift(s)
+  }
+  return out
+}
+const DAYS = bizDays('2026-12-23', 80)
+const flat = (v) => DAYS.map((d) => ({ d, v }))
+const spyRow = (d, v = 730) => ({ d, v, h: v + 5, l: v - 5, vol: 5e7 })
+const aaiiRow = (d) => ({ d, v: 10, bull: 40, neutral: 30, bear: 30 })
+const goodPrev = () => ({
+  generatedAt: '2026-12-24T14:50:00.000Z',
+  errors: {},
+  vix: { series: flat(16), source: 'CNBC' },
+  tnx: { series: flat(5), source: 'CNBC' },
+  fearGreed: { series: flat(50), previousClose: 50 },
+  putCall: { series: DAYS.map((d) => ({ d, v: 0.9, equity: 0.6, index: 1 })) },
+  aaii: { series: ['2026-12-09', '2026-12-16', '2026-12-23'].map(aaiiRow), source: 'AAII' },
+  spx: { raw: flat(7300), series: flat(7300).map((p) => ({ ...p, ma50: 7300, ma200: null })), source: 'CNBC' },
+  spy: { series: DAYS.map((d) => spyRow(d)), source: 'nasdaq' },
+})
+const T = '2026-12-24T10:00:00.000-0500'
+const cnnBody = (score, timestamp = NOW, days = DAYS) => ({
+  fear_and_greed: { score, rating: 'neutral', timestamp, previous_close: 50 },
+  fear_and_greed_historical: { data: days.map((d) => ({ x: Date.parse(d), y: 50 })) },
+})
+const vixCsv = (v, d, w) => `DATE,CLOSE\n${DAYS.map((x) => `${x.slice(5, 7)}/${x.slice(8)}/${x.slice(0, 4)},${x === d ? w : v}`).join('\n')}`
+const nasdaq = (list) => ({ data: { tradesTable: { rows: list.map((p) => {
+  const [y, m, d] = p.d.split('-')
+  return { date: `${m}/${d}/${y}`, close: `${p.v}`, high: `${p.h}`, low: `${p.l}`, volume: `${p.vol}` }
+}) } } })
+const aaiiHtml = (...cells) => `<table><tr>${['12/23/2026', ...cells].map((c) => `<td>${c}</td>`).join('')}</tr></table>`
+const pcr = (value) => ({ ratios: [{ name: 'TOTAL PUT/CALL RATIO', value }] })
+const goodRoutes = () => ({
+  'symbols=.VIX': cnbc('17', T, '16'),
+  'symbols=US10Y': cnbc('5.02%', T, '5%'),
+  'symbols=.SPX': cnbc('7,330', T, '7,300'),
+  cnn: cnnBody(52),
+  daily_options: pcr('0.95'),
+  aaii: aaiiHtml('41%', '30%', '29%'),
+  'api.nasdaq': nasdaq(DAYS.map((d) => spyRow(d))),
+})
+
+// file に文字列（null なら無し）を置いて main() を動かし、書かれた物・終了コード・ログ・待ち（ミリ秒）を返す
+const runMain = async (t, file, now = NOW) => {
+  await rm(DATA, { force: true })
+  if (file != null) await writeFile(DATA, file)
+  const log = [], waits = []
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) })
+  const mocks = ['log', 'warn', 'error'].map((k) => t.mock.method(console, k, (m) => log.push(m)))
+  mocks.push(t.mock.method(globalThis, 'setTimeout', (f, ms) => { waits.push(ms); setImmediate(f) })) // 取得の間の待ち（sleep）を飛ばす
+  let code = 0
+  mocks.push(t.mock.method(process, 'exit', (c) => { code = c; throw new Error('exit') }))
+  try {
+    await main()
+  } catch (e) {
+    if (e.message !== 'exit') throw e
+  } finally {
+    t.mock.timers.reset()
+    mocks.forEach((m) => m.mock.restore())
+  }
+  const text = await readFile(DATA, 'utf8').catch(() => null)
+  return { text, code, log, waits }
+}
+const runWith = async (t, change = {}, prev = goodPrev(), now = NOW) => {
+  routes = { ...goodRoutes(), ...change }
+  const r = await runMain(t, JSON.stringify(prev), now)
+  return { ...r, out: JSON.parse(r.text) }
+}
+
+test('⑥ 正常な回: errors が空・stale が付かない・7指標とも新しい値になる', async (t) => {
+  const { out, code } = await runWith(t)
+  assert.deepEqual(out.errors, {})
+  assert.equal(code, 0)
+  for (const k of ['vix', 'tnx', 'fearGreed', 'putCall', 'aaii', 'spx', 'spy']) assert.equal(out[k].stale, undefined, k)
+  assert.deepEqual(
+    [out.vix, out.tnx, out.fearGreed, out.putCall, out.aaii, out.spx, out.spy].map((x) => `${x.series.at(-1).d} ${x.series.at(-1).v}`),
+    ['2026-12-24 17', '2026-12-24 5.02', '2026-12-24 52', '2026-12-24 0.95', '2026-12-23 12', '2026-12-24 7330', '2026-12-23 730'],
+  )
+})
+
+// 名前・指標・差し替える応答。どれも前回の値がそのまま残り、errors と stale が付き、ほかの指標は更新される
+const badCases = [
+  ['S&P500 が 0', 'spx', { 'symbols=.SPX': cnbc('0', T, '7,300') }],
+  ['S&P500 が桁違い', 'spx', { 'symbols=.SPX': cnbc('73.30', T, '7,300') }],
+  ['S&P500 が範囲内だが前日比 −30%', 'spx', { 'symbols=.SPX': cnbc('5,110', T, '7,300') }],
+  ['S&P500 の応答が古い日付', 'spx', { 'symbols=.SPX': cnbc('7,000', '2026-12-15T10:00:00.000-0500', '7,000') }],
+  ['S&P500 の応答が未来の日付', 'spx', { 'symbols=.SPX': cnbc('7,330', '2027-01-25T10:00:00.000-0500', '7,300') }],
+  ['10年債が 0', 'tnx', { 'symbols=US10Y': cnbc('0', T, '5%') }],
+  ['VIX が 0', 'vix', { 'symbols=.VIX': cnbc('0', T, '16') }],
+  ['VIX の過去の行が50%を超えて変わる', 'vix', { VIX_History: vixCsv(16, DAYS[70], 25) }],
+  ['F&G の履歴が空', 'fearGreed', { cnn: cnnBody(52, NOW, []) }],
+  ['F&G の点数が文字', 'fearGreed', { cnn: cnnBody('n/a') }],
+  ['F&G が古い日付', 'fearGreed', { cnn: cnnBody(52, '2026-12-01T15:00:00Z') }],
+  ['AAII の合計が100%にならない', 'aaii', { aaii: aaiiHtml('41%', '3%', '29%') }],
+  ['SPY の安値が 0', 'spy', { 'api.nasdaq': nasdaq(DAYS.map((d, i) => (i === 79 ? { ...spyRow(d), l: 0 } : spyRow(d)))) }],
+]
+for (const [name, key, change] of badCases) {
+  test(`⑥ 変な値で上書きしない: ${name}`, async (t) => {
+    const { out, code, log } = await runWith(t, change)
+    assert.deepEqual(out[key], { ...goodPrev()[key], stale: true })
+    assert.deepEqual(Object.keys(out.errors), [key])
+    assert.equal(code, 0)
+    assert.equal(log.filter((l) => l.startsWith(`::warning::✗ ${key}: `)).length, 1)
+  })
+}
+
+test('⑥ VIX: 場中の値のまま残った過去の行は、履歴の引け値で直る（弾き続けない）', async (t) => {
+  const prev = goodPrev()
+  prev.vix.series.at(-2).v = 12.9 // 引けは 16（差 24%）
+  const { out } = await runWith(t, { VIX_History: vixCsv(16) }, prev)
+  assert.deepEqual(out.errors, {})
+  assert.equal(at(out.vix.series, DAYS.at(-2)), 16)
+})
+
+test('⑥ プット・コール: 範囲外の日だけ足さず、ほかの日は更新される', async (t) => {
+  const prev = goodPrev()
+  prev.putCall.series.splice(-2, 1) // 12/22 を持っていない
+  const { out, log } = await runWith(t, { daily_options: (url) => pcr(url.includes('2026-12-22') ? '0.00' : '0.95') }, prev)
+  assert.deepEqual(out.errors, {})
+  assert.equal(out.putCall.stale, undefined)
+  assert.deepEqual(out.putCall.series.slice(-3).map((p) => `${p.d} ${p.v}`), ['2026-12-21 0.9', '2026-12-23 0.95', '2026-12-24 0.95'])
+  assert.equal(log.filter((l) => /^CBOE 2026-12-22: 範囲外/.test(l)).length, 1)
+})
+
+test('⑥ プット・コール: 持っている日の応答が範囲外になっても、前回の値が残る', async (t) => {
+  const { out } = await runWith(t, { daily_options: pcr('0.00') })
+  assert.deepEqual(out.errors, {})
+  assert.deepEqual(out.putCall.series, goodPrev().putCall.series)
+})
+
+test('⑥ AAII: 範囲外の行だけ足さず、ほかの行は更新される', async (t) => {
+  const row = (...cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`
+  const html = `<table>${row('12/23/2026', '41%', '30%', '29%')}${row('12/16/2026', '40%', '3%', '30%')}${row('12/2/2026', '20%', '3%', '30%')}</table>`
+  const { out, log } = await runWith(t, { aaii: html })
+  assert.deepEqual(out.errors, {})
+  assert.deepEqual(out.aaii.series.map((p) => `${p.d} ${p.v}`), ['2026-12-09 10', '2026-12-16 10', '2026-12-23 12'])
+  assert.equal(log.filter((l) => l.startsWith('AAII: 範囲外')).length, 2)
+})
+
+test('⑥ CNBC の日付が古い時は、1秒おいて1回だけ取り直す', async (t) => {
+  const old = cnbc('7,000', '2026-12-22', '7,000')
+  const spx = async (...list) => {
+    let calls = 0
+    const r = await runWith(t, { 'symbols=.SPX': () => list[calls++] })
+    return { ...r, calls, waited: r.waits.filter((ms) => ms === 1000).length }
+  }
+  const fixed = await spx(old, cnbc('7,330', T, '7,300'))
+  assert.deepEqual(fixed.out.errors, {})
+  assert.deepEqual(fixed.out.spx.raw.at(-1), { d: '2026-12-24', v: 7330 })
+  assert.deepEqual([fixed.calls, fixed.waited], [2, 1])
+  for (const second of [old, {}]) { // 2回目も古い・2回目は値なし
+    const still = await spx(old, second)
+    assert.deepEqual(still.out.spx, { ...goodPrev().spx, stale: true })
+    assert.deepEqual([still.calls, still.waited], [2, 1])
+  }
+  const fresh = await spx(cnbc('7,330', T, '7,300'))
+  assert.deepEqual([fresh.calls, fresh.waited], [1, 0])
+})
+
+test('⑥ SPY: Yahoo で埋める時、値が null の日は行を作らず、ほかの日の値もずれない', async (t) => {
+  const [a, b] = [DAYS[60], DAYS[61]] // nasdaq にも前回にも無い2日。Yahoo は a が null
+  const prev = goodPrev()
+  prev.spy.series = prev.spy.series.filter((p) => p.d !== a && p.d !== b)
+  const quote = { close: [null, 731.234], high: [null, 736], low: [null, 726], volume: [null, 6e7] }
+  const { out } = await runWith(t, {
+    'api.nasdaq': nasdaq(prev.spy.series),
+    'chart/SPY': { chart: { result: [{ timestamp: [a, b].map((d) => Date.parse(`${d}T14:30:00Z`) / 1000), indicators: { quote: [quote] } }] } },
+  }, prev)
+  assert.deepEqual(out.errors, {})
+  assert.deepEqual(out.spy.series.filter((p) => p.d === a || p.d === b), [{ d: b, v: 731.23, h: 736, l: 726, vol: 6e7 }])
+})
+
+test('⑥ 失敗の理由に改行があっても、::warning:: は1行', async (t) => {
+  const { log } = await runWith(t, { aaii: '<title>Just a\n::error::moment</title>' })
+  assert.ok(log.some((l) => l.startsWith('::warning::✗ aaii')))
+  assert.ok(log.filter((l) => l.startsWith('::warning::')).every((l) => !l.includes('\n')))
+})
+
+// ---------- ⑦ プット・コールと SPY の遅れ ----------
+test('⑦ プット・コール: 全部断られ、最新日が1つ前の営業日より古い時だけ errors と stale が付く', async (t) => {
+  const cut = (n) => { const p = goodPrev(); p.putCall.series = p.putCall.series.slice(0, -n); return p }
+  const none = async (prev, now) => {
+    routes = goodRoutes()
+    delete routes.daily_options
+    return JSON.parse((await runMain(t, JSON.stringify(prev), now)).text)
+  }
+  const fresh = await none(goodPrev()) // 最新 12/23・今日 12/24
+  assert.equal(fresh.errors.putCall, undefined)
+  assert.equal(fresh.putCall.stale, undefined)
+  const late = await none(cut(1)) // 最新 12/22
+  assert.match(late.errors.putCall, /2026-12-22/)
+  assert.equal(late.putCall.stale, true)
+  assert.equal(late.putCall.series.length, 79)
+  // 休場日と週末をまたぐ: 12/28（月）から見た1つ前の営業日は 12/24（12/25 は休場日）
+  assert.match((await none(goodPrev(), '2026-12-28T15:00:00Z')).errors.putCall, /2026-12-24 の分/)
+  // 世界標準時では翌日でも、ニューヨークの日付で数える（NY 12/24 22:00）
+  assert.equal((await none(goodPrev(), '2026-12-25T03:00:00Z')).errors.putCall, undefined)
+})
+
+test('⑦ 締切は翌営業日の NY 10:00: 9:30 は鳴らず、10:00 は鳴る（プット・コールと SPY）', async (t) => {
+  // 最新が last の時、now に errors が付いた指標
+  const lateAt = async (last, now) => {
+    const prev = goodPrev()
+    for (const k of ['putCall', 'spy']) prev[k].series = prev[k].series.filter((p) => p.d <= last)
+    routes = { ...goodRoutes(), 'api.nasdaq': nasdaq(prev.spy.series) }
+    delete routes.daily_options
+    return Object.keys(JSON.parse((await runMain(t, JSON.stringify(prev), now)).text).errors)
+  }
+  const both = ['putCall', 'spy']
+  assert.deepEqual(await lateAt('2026-12-22', '2026-12-24T14:30:00Z'), []) // 12/23 分の締切は 12/24 10:00
+  assert.deepEqual(await lateAt('2026-12-22', '2026-12-24T15:00:00Z'), both)
+  assert.deepEqual(await lateAt('2026-12-21', '2026-12-24T14:30:00Z'), both) // 12/22 分の締切は過ぎている
+  // 休場日・土日は締切にならない: 12/24 分の締切は 12/28（月）10:00
+  for (const now of ['2026-12-25T17:00:00Z', '2026-12-26T17:00:00Z', '2026-12-28T14:59:00Z']) assert.deepEqual(await lateAt('2026-12-23', now), [], now)
+  assert.deepEqual(await lateAt('2026-12-23', '2026-12-28T15:00:00Z'), both)
+})
+
+test('⑦ SPY: 遅れていても取れた行は書き、errors と stale を付ける', async (t) => {
+  const prev = goodPrev()
+  prev.spy.series = prev.spy.series.slice(0, -3) // 最新 12/18
+  const { out } = await runWith(t, { 'api.nasdaq': nasdaq(DAYS.slice(0, -1).map((d) => spyRow(d))) }, prev)
+  assert.equal(out.spy.series.at(-1).d, '2026-12-22')
+  assert.equal(out.spy.stale, true)
+  assert.match(out.errors.spy, /2026-12-22/)
+})
+
+// ---------- ⑧ data.json が読めない時・終了コード ----------
+test('⑧ data.json が壊れている時は、何も書かず終了コード1', async (t) => {
+  routes = goodRoutes()
+  for (const broken of ['{"spx": {"raw": [', '']) {
+    const { text, code } = await runMain(t, broken)
+    assert.equal(code, 1)
+    assert.equal(text, broken)
+  }
+})
+
+test('⑧ data.json が無い時は空から始め、全部落ちた時だけ終了コード1', async (t) => {
+  routes = { cnn: cnnBody(52) }
+  const one = await runMain(t, null)
+  assert.equal(one.code, 0)
+  assert.equal(JSON.parse(one.text).fearGreed.series.at(-1).v, 52)
+  routes = {}
+  assert.equal((await runMain(t, null)).code, 1)
+})
+
+// ---------- ⑨ 検査の関数（正常な動きを弾かない・境目）----------
+const now9 = new Date('2026-11-27T15:00:00Z')
+const days9 = bizDays('2026-11-25', 20)
+const s9 = (v, ...more) => ({ series: [...days9.map((d) => ({ d, v })), ...rows(...more)] })
+const spyOf = (x) => ({ series: x.series.map((p) => spyRow(p.d, p.v)) })
+const pass = (key, cur, prev, now = now9) => assert.doesNotThrow(() => checkSeries(key, cur, prev, now))
+const reject = (re, key, cur, prev, now = now9) => assert.throws(() => checkSeries(key, cur, prev, now), re)
+
+test('⑨ 休場日の行: VIX・10年債・F&G は通し、S&P500・プット・コール・SPY は弾く', () => {
+  const hol = ['2026-11-26']
+  for (const [key, v] of [['vix', 20], ['tnx', 4.4], ['fearGreed', 30]]) pass(key, s9(v, [...hol, v]), s9(v))
+  for (const [key, v] of [['spx', 7000], ['putCall', 1]]) reject(/休場日/, key, s9(v, [...hol, v]), s9(v))
+  reject(/休場日/, 'spy', spyOf(s9(700, [...hol, 700])), spyOf(s9(700)))
+})
+
+test('⑨ 土日・後戻り・未来・行数の減りは、どの指標でも弾く', () => {
+  for (const [key, v] of [['vix', 20], ['tnx', 4.4], ['fearGreed', 30], ['putCall', 1], ['spx', 7000]]) {
+    reject(/土日/, key, s9(v, ['2026-11-28', v]), s9(v), new Date('2026-11-28T15:00:00Z'))
+    reject(/後戻り/, key, { series: s9(v).series.slice(0, -1) }, s9(v))
+    reject(/未来/, key, s9(v, ['2026-11-30', v]), s9(v))
+    reject(/行数/, key, { series: s9(v).series.slice(3) }, s9(v)) // 20 → 17
+    pass(key, { series: s9(v).series.slice(2) }, s9(v)) // 20 → 18（ちょうど9割）
+  }
+})
+
+test('⑨ 過去の行の差: 前回の最新日の行と、見ない指標は、大きく変わっても通す', () => {
+  const change = (v, i, w) => ({ series: s9(v, ['2026-11-27', v]).series.map((p, j) => (j === i ? { d: p.d, v: w } : p)) })
+  pass('vix', change(20, 19, 26), s9(20)) // 11/25 ＝ 前回の最新日。場中の値 → 引け値
+  pass('vix', change(20, 18, 26), s9(20)) // 11/24。VIX だけ ±50% まで
+  reject(/過去の行が50%/, 'vix', change(20, 18, 31), s9(20))
+  reject(/過去の行が5%/, 'tnx', change(4.4, 18, 4.7), s9(4.4)) // 6.8%
+  pass('tnx', change(4.4, 18, 4.5), s9(4.4)) // 2.3%
+  pass('fearGreed', change(10, 18, 18.6), s9(10))
+  pass('putCall', change(0.9, 18, 1.1), s9(0.9))
+  const vol = spyOf(s9(700, ['2026-11-27', 700]))
+  vol.series[18].vol = 9e7
+  pass('spy', vol, spyOf(s9(700)))
+  vol.series[18].h = 760
+  reject(/過去の行.* h /, 'spy', vol, spyOf(s9(700)))
+})
+
+test('⑨ S&P500: raw の古い行も範囲を見る・前日比は±25%まで', () => {
+  const raw = s9(7000).series
+  reject(/範囲外/, 'spx', { raw: [{ d: '2026-10-01', v: 70 }, ...raw], series: raw }, { raw, series: raw })
+  pass('spx', s9(7000, ['2026-11-27', 5567]), s9(7000)) // −20.5%（1987年10月19日と同じ幅）
+  reject(/前日比/, 'spx', s9(7000, ['2026-11-27', 5200]), s9(7000))
+})
+
+test('⑨ 前回が無い指標は範囲だけ見る・数でない値は通さない', () => {
+  pass('vix', s9(20, ['2026-11-28', 20]), undefined)
+  for (const v of [NaN, null, undefined, '20', Infinity]) reject(/範囲外/, 'vix', s9(20, ['2026-11-27', v]), undefined)
+  reject(/行が無い/, 'vix', { series: [] }, undefined)
 })

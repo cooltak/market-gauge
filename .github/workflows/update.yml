@@ -8,12 +8,13 @@ on:
     # 引け後の確定値（日本時間 朝8:13ごろ）
     - cron: '13 23 * * 1-5'
   workflow_dispatch:
-  # 取得スクリプトや設定を変えたときもすぐ実行して確認
+  # 取得スクリプトや設定を変えたときもすぐ実行して確認（index.html は休場日の表を fetch.mjs が読むので含める）
   push:
     branches: [main]
     paths:
       - 'scripts/**'
       - '.github/workflows/**'
+      - 'index.html'
 
 permissions:
   contents: write
@@ -34,6 +35,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # 試験はコードを変えた push の時だけ。定期の回に挟むと、試験の都合で取り込みが止まる道ができる
+      - name: Test
+        if: github.event_name == 'push'
+        run: node --test scripts/fetch.test.mjs
       - name: Fetch data
         run: node scripts/fetch.mjs
       - name: Commit if changed
