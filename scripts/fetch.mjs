@@ -4,7 +4,8 @@
 //
 // 取得元:
 //   VIX                  … Cboe（履歴）＋ CNBC（最新値）
-//   米10年債利回り / S&P500 … CNBC（最新値を前回の data.json に継ぎ足す）。履歴は Yahoo などが取れた回だけ
+//   米10年債利回り        … CNBC（最新値を前回の data.json に継ぎ足す）。履歴は Yahoo などが取れた回だけ
+//   S&P500               … FRED（履歴）＋ CNBC（最新値）。FRED が取れない回は、前回の data.json に継ぎ足す
 //   Fear & Greed Index   … CNN
 //   プット・コール・レシオ … CBOE 日次マーケット統計
 //   SPY の高値・安値・終値・出来高 … nasdaq.com（予備 Yahoo）。ディストリビューション・デー／フォロースルーデー用
@@ -128,7 +129,7 @@ async function fredSeries(id, keep = 130) {
   for (let i = 0; i < 1 && !res; i++) {
     try {
       // FRED は、ブラウザを名乗るのにブラウザでない相手を、返事をしないまま待たせる（2026-12-26 実測:
-      // Chrome の名乗りは時間切れ、自分の名前なら 0.05 秒で 200）。ここだけ UA を使わず、自分の名前を名乗る
+      // Chrome の名乗りは時間切れ、自分の名前なら Node の fetch で 0.05 秒で 200。curl は同じ名乗りでも通らない事がある）。ここだけ UA を使わず、自分の名前を名乗る
       res = await fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${from}`, {
         headers: { 'User-Agent': 'market-gauge/1.0', Accept: 'text/csv,*/*' },
         signal: AbortSignal.timeout(8000),
@@ -227,6 +228,13 @@ function prevWeekday(d) {
   do t.setUTCDate(t.getUTCDate() - 1)
   while (t.getUTCDay() === 0 || t.getUTCDay() === 6)
   return t.toISOString().slice(0, 10)
+}
+
+// d の1つ前の NYSE の営業日（半日立会いは営業日）
+function prevSession(d) {
+  do d = prevWeekday(d)
+  while (holidays.has(d))
+  return d
 }
 
 // CNBC の応答の時刻がニューヨーク時間 9:30〜13:00 か（日付だけの応答は false）。13:00 は半日立会いの引け
@@ -655,16 +663,29 @@ function checkSeries(key, cur, prev, now) {
 function lateReason(key, cur, now) {
   if (key !== 'putCall' && key !== 'spy') return null
   const isClosed = (d) => [0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()) || holidays.has(d)
-  const prevSession = (d) => {
-    do d = prevWeekday(d)
-    while (holidays.has(d))
-    return d
-  }
   const today = nyDate(now)
   let d = prevSession(today)
   if (isClosed(today) || nyTime(now) < '10:00') d = prevSession(d)
   const last = cur.series.at(-1).d
   return last < d ? `最新日が古い（${last}。${d} の分が取れていない）` : null
+}
+
+// S&P500 と SPY の途中の営業日が抜けると、次の日の行が前日比・出来高を2日前と比べ、ディストリビューション・デー等を誤る。
+// 最新日より前の25営業日（それより前の抜けは判定にほぼ効かない）に行の無い日があれば、その説明を返す（無ければ null）。
+// 10年債は債券だけの休みの日に行が無いのが正常なので見ない。休場日の表を読めない回は、祝日を抜けと数えてしまうので見ない
+function gapReason(key, cur) {
+  if ((key !== 'spx' && key !== 'spy') || !holidays.size) return null
+  const have = new Set(cur.series.map((p) => p.d))
+  const gaps = []
+  let d = cur.series.at(-1).d
+  for (let i = 0; i < 25; i++) {
+    d = prevSession(d)
+    if (d < cur.series[0].d) break
+    if (!have.has(d)) gaps.unshift(d)
+  }
+  if (!gaps.length) return null
+  const [, m, day] = gaps[0].split('-').map(Number)
+  return `営業日の抜け（${m}/${day}${gaps.length > 1 ? ` ほか${gaps.length - 1}日` : ''}）`
 }
 
 // ---------- main ----------
@@ -728,7 +749,7 @@ async function main() {
       out[key].changedAt = changedAt(out[key], prev[key], out.generatedAt, prev.generatedAt)
       ok++
       console.log(`✓ ${key}: ${out[key].series.length}件 最新=${JSON.stringify(out[key].series.at(-1))}`)
-      const late = quoteLate ?? lateReason(key, cur, new Date())
+      const late = quoteLate ?? lateReason(key, cur, new Date()) ?? gapReason(key, cur)
       if (late) {
         fail(key, late)
         out[key].stale = true

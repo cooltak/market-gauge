@@ -685,7 +685,7 @@ function freshHtml(f) {
   const text = {
     old: `⚠ 古いデータ（${who}米国 ${md(f.d)} 分・${f.lag}${f.unit}）`,
     warn: `△ 更新が遅れています（${who}米国 ${md(f.d)} 分）`,
-    fail: '⚠ 取得失敗・前回の値',
+    fail: '⚠ 取得失敗（前回の値か、途中の日の抜け）',
     pending: `${md(f.base)} 分は未着`,
   }[f.level]
   return `<div class="fresh ${f.level}">${text}</div>`
@@ -907,7 +907,7 @@ function freshness(data, now) {
     },
   }
 }
-// 時報係（sos-new の cron）が使う GitHub の鍵の期限。作り直したらここを更新する
+// 時報係が使う GitHub の鍵の期限。作り直したらここを更新する
 const TOKEN_EXPIRES = '2027-11-20'
 
 function renderMarket({ now, stopped }) {

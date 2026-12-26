@@ -271,9 +271,10 @@ const goodRoutes = () => ({
 })
 
 // file に文字列（null なら無し）を置いて main() を動かし、書かれた物・終了コード・ログ・待ち（ミリ秒）を返す
-const runMain = async (t, file, now = NOW) => {
-  await rm(DATA, { force: true })
-  if (file != null) await writeFile(DATA, file)
+// 別の写しを動かす時は、その main と data.json の場所を run と data に渡す
+const runMain = async (t, file, now = NOW, run = main, data = DATA) => {
+  await rm(data, { force: true })
+  if (file != null) await writeFile(data, file)
   const log = [], waits = []
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) })
   const mocks = ['log', 'warn', 'error'].map((k) => t.mock.method(console, k, (m) => log.push(m)))
@@ -281,14 +282,14 @@ const runMain = async (t, file, now = NOW) => {
   let code = 0
   mocks.push(t.mock.method(process, 'exit', (c) => { code = c; throw new Error('exit') }))
   try {
-    await main()
+    await run()
   } catch (e) {
     if (e.message !== 'exit') throw e
   } finally {
     t.mock.timers.reset()
     mocks.forEach((m) => m.mock.restore())
   }
-  const text = await readFile(DATA, 'utf8').catch(() => null)
+  const text = await readFile(data, 'utf8').catch(() => null)
   return { text, code, log, waits }
 }
 const runWith = async (t, change = {}, prev = goodPrev(), now = NOW) => {
@@ -396,7 +397,7 @@ test('⑥ SPY: Yahoo で埋める時、値が null の日は行を作らず、�
     'api.nasdaq': nasdaq(prev.spy.series),
     'chart/SPY': { chart: { result: [{ timestamp: [a, b].map((d) => Date.parse(`${d}T14:30:00Z`) / 1000), indicators: { quote: [quote] } }] } },
   }, prev)
-  assert.deepEqual(out.errors, {})
+  assert.deepEqual(out.errors, { spy: '営業日の抜け（11/25）' }) // a は埋まらないまま残る
   assert.deepEqual(out.spy.series.filter((p) => p.d === a || p.d === b), [{ d: b, v: 731.23, h: 736, l: 726, vol: 6e7 }])
 })
 
@@ -568,4 +569,70 @@ test('⑩ FRED が 200 で HTML を返した時は、値 0 の行を作らず CN
   assert.deepEqual(out.errors, {})
   assert.deepEqual(out.spx.raw.at(-1), { d: '2026-12-24', v: 7330 })
   assert.equal(out.spx.source, 'CNBC')
+})
+
+// ---------- ⑪ 途中の営業日の抜け ----------
+// gaps = { 指標: [抜く日] }。前回にも取得元にも、その日の行が無い回にする（S&P500 の最新は 12/24、SPY の最新は 12/23 になる）
+const gapSetup = (gaps) => {
+  const prev = goodPrev()
+  for (const [key, days] of Object.entries(gaps)) {
+    for (const k of ['series', 'raw']) if (prev[key][k]) prev[key][k] = prev[key][k].filter((p) => !days.includes(p.d))
+  }
+  return [{ 'api.nasdaq': nasdaq(prev.spy.series) }, prev]
+}
+const gapRun = async (t, gaps) => (await runWith(t, ...gapSetup(gaps))).out
+
+for (const [key, rowsWritten, latest] of [['spy', 79, '2026-12-23 730'], ['spx', 80, '2026-12-24 7330']]) {
+  test(`⑪ ${key}: 途中の営業日が抜けると errors と stale が付き、ほかの行は書かれ、埋まれば次の回で消える`, async (t) => {
+    const out = await gapRun(t, { [key]: ['2026-12-16'] })
+    assert.deepEqual(out.errors, { [key]: '営業日の抜け（12/16）' })
+    assert.equal(out[key].stale, true)
+    assert.equal(out[key].series.length, rowsWritten)
+    assert.equal(`${out[key].series.at(-1).d} ${out[key].series.at(-1).v}`, latest)
+    assert.deepEqual((await gapRun(t, { [key]: ['2026-12-16', '2026-12-02', '2026-12-21'] })).errors, { [key]: '営業日の抜け（12/2 ほか2日）' })
+    // 抜けた行が入った次の回
+    for (const k of ['series', 'raw']) {
+      if (out[key][k]) out[key][k] = [...out[key][k], goodPrev()[key][k].find((p) => p.d === '2026-12-16')].sort((a, b) => a.d.localeCompare(b.d))
+    }
+    const next = (await runWith(t, {}, out)).out
+    assert.deepEqual(next.errors, {})
+    assert.equal(next[key].stale, undefined)
+  })
+
+  test(`⑪ ${key}: 数えるのは最新日より前の25営業日（26営業日前は数えない）`, async (t) => {
+    const days = bizDays(latest.slice(0, 10), 27) // 最後が最新日
+    assert.deepEqual(Object.keys((await gapRun(t, { [key]: [days.at(-1 - 25)] })).errors), [key])
+    assert.deepEqual((await gapRun(t, { [key]: [days.at(-1 - 26)] })).errors, {})
+  })
+}
+
+test('⑪ 半日立会いの日（11/27）に行が無いのは抜け。休場日（11/26）と土日に行が無いのは正常', async (t) => {
+  assert.ok(!DAYS.includes('2026-11-26') && DAYS.includes('2026-11-27'))
+  assert.deepEqual(await gapRun(t, {}).then((o) => o.errors), {})
+  const half = '営業日の抜け（11/27）'
+  assert.deepEqual((await gapRun(t, { spx: ['2026-11-27'], spy: ['2026-11-27'] })).errors, { spx: half, spy: half })
+})
+
+test('⑪ 見るのは S&P500 と SPY だけ（10年債などの途中の1行が無くても付かない）', async (t) => {
+  const day = ['2026-12-16']
+  const out = await gapRun(t, { vix: day, tnx: day, fearGreed: day, putCall: day, aaii: day, spx: day, spy: day })
+  assert.ok(!out.tnx.series.some((p) => p.d === day[0]))
+  assert.deepEqual(Object.keys(out.errors), ['spx', 'spy'])
+})
+
+test('⑪ 遅れの理由がある回は、そちらの文を残す', async (t) => {
+  const [change, prev] = gapSetup({ spy: ['2026-12-16', '2026-12-23'] }) // 最新 12/22・締切を過ぎている
+  assert.match((await runWith(t, change, prev)).out.errors.spy, /^最新日が古い/)
+})
+
+test('⑪ 休場日の表が読めない回は、祝日を抜けと数えない（印を付けない）', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'fetch-gap-'))
+  t.after(() => rm(dir, { recursive: true }))
+  await mkdir(join(dir, 'scripts'))
+  const copy = join(dir, 'scripts', 'fetch.mjs')
+  await copyFile(new URL('./fetch.mjs', import.meta.url), copy)
+  const { main: run } = await import(pathToFileURL(copy))
+  routes = goodRoutes()
+  const { text } = await runMain(t, JSON.stringify(goodPrev()), NOW, run, join(dir, 'data.json'))
+  assert.deepEqual(JSON.parse(text).errors, {})
 })
