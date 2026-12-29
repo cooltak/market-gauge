@@ -1,8 +1,6 @@
 {
- "generatedAt": "2026-12-29T15:50:30.057Z",
- "errors": {
-  "spy": "fetch failed / HTTP 429 https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=1y&interval=1d"
- },
+ "generatedAt": "2026-12-29T16:00:20.826Z",
+ "errors": {},
  "vix": {
   "series": [
    {
@@ -523,12 +521,12 @@
    },
    {
     "d": "2026-12-29",
-    "v": 15.59
+    "v": 15.81
    }
   ],
-  "updatedAt": "2026-12-29T10:50:16.000-0500",
+  "updatedAt": "2026-12-29T11:00:01.000-0500",
   "source": "CBOE+CNBC",
-  "changedAt": "2026-12-29T15:50:30.057Z"
+  "changedAt": "2026-12-29T16:00:20.826Z"
  },
  "tnx": {
   "series": [
@@ -1050,12 +1048,12 @@
    },
    {
     "d": "2026-12-29",
-    "v": 5.068
+    "v": 5.06
    }
   ],
-  "updatedAt": "2026-12-29T10:50:12.000-0500",
+  "updatedAt": "2026-12-29T11:00:03.000-0500",
   "source": "CNBC",
-  "changedAt": "2026-12-29T15:50:30.057Z"
+  "changedAt": "2026-12-29T16:00:20.826Z"
  },
  "fearGreed": {
   "series": [
@@ -1577,15 +1575,15 @@
    },
    {
     "d": "2026-12-29",
-    "v": 51.4
+    "v": 51.2
    }
   ],
   "rating": "neutral",
   "previousClose": 52.3,
   "previousWeek": 48.9,
   "previousMonth": 29.5,
-  "updatedAt": "2026-12-29T15:48:21.000Z",
-  "changedAt": "2026-12-29T15:50:30.057Z"
+  "updatedAt": "2026-12-29T15:57:23.000Z",
+  "changedAt": "2026-12-29T16:00:20.826Z"
  },
  "putCall": {
   "series": [
@@ -2298,7 +2296,7 @@
     "index": 0.95
    }
   ],
-  "updatedAt": "2026-12-29T15:50:32.071Z",
+  "updatedAt": "2026-12-29T16:00:24.339Z",
   "fetchedDays": 1,
   "changedAt": "2026-12-29T03:30:15.951Z"
  },
@@ -2494,7 +2492,7 @@
     "bear": 33.2
    }
   ],
-  "updatedAt": "2026-12-29T15:50:32.156Z",
+  "updatedAt": "2026-12-29T16:00:24.563Z",
   "source": "AAII",
   "changedAt": "2026-12-24T14:20:34.481Z"
  },
@@ -3276,12 +3274,12 @@
    },
    {
     "d": "2026-12-29",
-    "v": 7401.44,
-    "ma50": 7394.03,
-    "ma200": 7398.91
+    "v": 7395.46,
+    "ma50": 7393.91,
+    "ma200": 7398.88
    }
   ],
-  "updatedAt": "2026-12-29T10:50:29.000-0500",
+  "updatedAt": "2026-12-29T11:00:18.000-0500",
   "source": "FRED+CNBC",
   "raw": [
    {
@@ -4602,10 +4600,10 @@
    },
    {
     "d": "2026-12-29",
-    "v": 7401.44
+    "v": 7395.46
    }
   ],
-  "changedAt": "2026-12-29T15:50:30.057Z"
+  "changedAt": "2026-12-29T16:00:20.826Z"
  },
  "spy": {
   "series": [
@@ -6432,7 +6430,6 @@
   ],
   "updatedAt": null,
   "source": "nasdaq",
-  "changedAt": "2026-12-28T23:00:16.071Z",
-  "stale": true
+  "changedAt": "2026-12-28T23:00:16.071Z"
  }
 }
