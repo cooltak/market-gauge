@@ -1,6 +1,8 @@
 {
- "generatedAt": "2027-01-01T17:20:12.832Z",
- "errors": {},
+ "generatedAt": "2027-01-01T17:30:28.686Z",
+ "errors": {
+  "spy": "fetch failed / HTTP 429 https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=1y&interval=1d"
+ },
  "vix": {
   "series": [
    {
@@ -1040,11 +1042,11 @@
    },
    {
     "d": "2026-12-29",
-    "v": 5.064
+    "v": 5.06
    },
    {
     "d": "2026-12-30",
-    "v": 5.056
+    "v": 5.06
    },
    {
     "d": "2026-12-31",
@@ -1052,7 +1054,7 @@
    }
   ],
   "updatedAt": "2026-12-31T14:30:00.000-0500",
-  "source": "CNBC",
+  "source": "Yahoo+CNBC",
   "changedAt": "2026-12-31T19:30:14.069Z"
  },
  "fearGreed": {
@@ -2314,7 +2316,7 @@
     "index": 1.15
    }
   ],
-  "updatedAt": "2027-01-01T17:20:15.040Z",
+  "updatedAt": "2027-01-01T17:30:40.908Z",
   "fetchedDays": 1,
   "changedAt": "2027-01-01T03:30:10.108Z"
  },
@@ -2517,7 +2519,7 @@
     "bear": 32.8
    }
   ],
-  "updatedAt": "2027-01-01T17:20:15.157Z",
+  "updatedAt": "2027-01-01T17:30:41.145Z",
   "source": "AAII",
   "changedAt": "2026-12-31T14:20:28.287Z"
  },
@@ -6455,6 +6457,7 @@
   ],
   "updatedAt": null,
   "source": "nasdaq",
-  "changedAt": "2027-01-01T03:30:10.108Z"
+  "changedAt": "2027-01-01T03:30:10.108Z",
+  "stale": true
  }
 }
