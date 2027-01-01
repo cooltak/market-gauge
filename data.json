@@ -1,5 +1,5 @@
 {
- "generatedAt": "2027-01-01T19:10:09.507Z",
+ "generatedAt": "2027-01-01T19:20:10.656Z",
  "errors": {},
  "vix": {
   "series": [
@@ -1052,7 +1052,7 @@
    }
   ],
   "updatedAt": "2026-12-31T14:30:00.000-0500",
-  "source": "CNBC",
+  "source": "Yahoo+CNBC",
   "changedAt": "2026-12-31T19:30:14.069Z"
  },
  "fearGreed": {
@@ -2314,7 +2314,7 @@
     "index": 1.15
    }
   ],
-  "updatedAt": "2027-01-01T19:10:11.363Z",
+  "updatedAt": "2027-01-01T19:20:12.369Z",
   "fetchedDays": 1,
   "changedAt": "2027-01-01T03:30:10.108Z"
  },
@@ -2517,7 +2517,7 @@
     "bear": 32.8
    }
   ],
-  "updatedAt": "2027-01-01T19:10:11.469Z",
+  "updatedAt": "2027-01-01T19:20:12.511Z",
   "source": "AAII",
   "changedAt": "2026-12-31T14:20:28.287Z"
  },
