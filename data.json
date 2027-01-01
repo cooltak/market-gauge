@@ -1,5 +1,5 @@
 {
- "generatedAt": "2027-01-01T03:45:24.343Z",
+ "generatedAt": "2027-01-01T14:20:10.649Z",
  "errors": {},
  "vix": {
   "series": [
@@ -524,7 +524,7 @@
     "v": 17.69
    }
   ],
-  "updatedAt": "2026-12-31T16:15:01.000-0500",
+  "updatedAt": "2026-12-31",
   "source": "CBOE+CNBC",
   "changedAt": "2026-12-31T21:20:20.665Z"
  },
@@ -1575,15 +1575,15 @@
    },
    {
     "d": "2026-12-31",
-    "v": 40.8
+    "v": 40.7
    }
   ],
   "rating": "fear",
   "previousClose": 44.4,
   "previousWeek": 52.4,
-  "previousMonth": 30,
-  "updatedAt": "2026-12-31T23:59:57.000Z",
-  "changedAt": "2026-12-31T21:20:20.665Z"
+  "previousMonth": 32.5,
+  "updatedAt": "2027-01-01T01:00:00.000Z",
+  "changedAt": "2027-01-01T14:20:10.649Z"
  },
  "putCall": {
   "series": [
@@ -2314,8 +2314,8 @@
     "index": 1.15
    }
   ],
-  "updatedAt": "2027-01-01T03:45:26.027Z",
-  "fetchedDays": 2,
+  "updatedAt": "2027-01-01T14:20:12.803Z",
+  "fetchedDays": 1,
   "changedAt": "2027-01-01T03:30:10.108Z"
  },
  "aaii": {
@@ -2517,7 +2517,7 @@
     "bear": 32.8
    }
   ],
-  "updatedAt": "2027-01-01T03:45:26.192Z",
+  "updatedAt": "2027-01-01T14:20:12.972Z",
   "source": "AAII",
   "changedAt": "2026-12-31T14:20:28.287Z"
  },
@@ -3304,7 +3304,7 @@
     "ma200": 7404.78
    }
   ],
-  "updatedAt": "2026-12-31T16:30:26.000-0500",
+  "updatedAt": "2026-12-31",
   "source": "FRED+CNBC",
   "raw": [
    {
